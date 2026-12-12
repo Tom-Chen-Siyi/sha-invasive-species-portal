@@ -705,7 +705,7 @@
           <td><div class="lib-actions">
             <a class="btn btn-soft btn-sm" href="hits.html?session=${sid}" target="_blank" rel="noopener"${v.has_hits ? "" : " aria-disabled=\"true\" tabindex=\"-1\""}>Details</a>
             <a class="btn btn-soft btn-sm" href="report.html?session=${sid}" target="_blank" rel="noopener"${v.has_report ? "" : " aria-disabled=\"true\" tabindex=\"-1\""}>Report</a>
-            <button class="btn btn-ghost btn-sm lib-delete" type="button" data-id="${esc(v.id)}" data-name="${esc(v.video)}">Delete</button>
+            ${data.can_delete === false ? "" : `<button class="btn btn-ghost btn-sm lib-delete" type="button" data-id="${esc(v.id)}" data-name="${esc(v.video)}">Delete</button>`}
           </div></td></tr>`;
       });
       if (data.videos.some((v) => v.completing)) libraryTimer = setTimeout(loadLibrary, 3000);

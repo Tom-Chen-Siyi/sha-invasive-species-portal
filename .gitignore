@@ -19,3 +19,4 @@ weights/best_public_train.*
 # local screenshots
 layout_*.png
 overlay.png
+_ai_usage.json

@@ -58,6 +58,34 @@ PICTURES = ROOT / "_pictures"  # labeled pictures from Picture Detection (+ Clau
 LIBRARY = ROOT / "_library"  # one JSON record per video: saved (kept) or not (discarded when idle)
 UNSAVED_IDLE_S = 30 * 60  # an unsaved video is discarded this long after its page stops asking for it
 SESSION_ID = re.compile(r"[0-9a-f]{32}")
+# Limits for visitors from outside this computer (e.g. through the Cloudflare tunnel). Requests made
+# on this computer itself are never limited.
+PUBLIC_AI_DAILY = int(os.environ.get("PORTAL_PUBLIC_AI_DAILY", "100"))  # Claude calls a day, all visitors together
+PUBLIC_MAX_VIDEO_BYTES = int(float(os.environ.get("PORTAL_PUBLIC_MAX_GB", "2")) * 1024**3)
+AI_USAGE = ROOT / "_ai_usage.json"  # {"date", "count"}: today's Claude calls by outside visitors
+AI_USAGE_LOCK = threading.Lock()
+PRIVATE_SUFFIXES = {".py", ".pyc", ".pt", ".onnx", ".env", ".toml"}
+
+
+def take_public_ai_call() -> bool:
+    """Count one Claude call by an outside visitor; False once today's allowance is used up."""
+    today = time.strftime("%Y-%m-%d")
+    with AI_USAGE_LOCK:
+        try:
+            usage = json.loads(AI_USAGE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            usage = {}
+        if usage.get("date") != today:
+            usage = {"date": today, "count": 0}
+        if usage["count"] >= PUBLIC_AI_DAILY:
+            return False
+        usage["count"] += 1
+        AI_USAGE.write_text(json.dumps(usage), encoding="utf-8")
+        return True
+
+
+PUBLIC_AI_LIMIT_MESSAGE = ("Today's AI allowance for this shared portal is used up. "
+                           "AI analysis will be available again tomorrow.")
 UPLOAD_MAX_AGE_S = 3 * 24 * 3600  # uploaded videos older than this are deleted automatically
 CLEANUP_EVERY_S = 3600
 TRAINING = ROOT / "_training"  # image folders labelled by the model and split into a dataset
@@ -1255,7 +1283,9 @@ class Handler(BaseHTTPRequestHandler):
     def _static(self, path: str) -> None:
         relative = path.lstrip("/") or "index.html"
         file_path = (ROOT / relative).resolve()
-        if ROOT not in file_path.parents and file_path != ROOT:
+        hidden = any(part.startswith(("_", ".")) for part in Path(relative).parts) or \
+            file_path.suffix.lower() in PRIVATE_SUFFIXES  # runtime data, source code, model weights
+        if hidden or (ROOT not in file_path.parents and file_path != ROOT):
             self._json(404, {"error": "未找到"})
             return
         if file_path.is_dir():
@@ -1273,13 +1303,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _authorized(self) -> bool:
-        if not PORTAL_PASSWORD:
-            return True
-        # Opened on this computer itself (not through the Cloudflare tunnel, which always adds
-        # Cf-Connecting-IP / Cf-Ray, and not through another proxy): no sign-in needed.
+    def _remote(self) -> bool:
+        """True unless the page was opened on this computer itself (the Cloudflare tunnel always
+        adds Cf-Connecting-IP / Cf-Ray, and other proxies add X-Forwarded-For / Forwarded)."""
         forwarded = any(self.headers.get(h) for h in ("Cf-Connecting-IP", "Cf-Ray", "X-Forwarded-For", "Forwarded"))
-        if self.client_address[0] in ("127.0.0.1", "::1") and not forwarded:
+        return forwarded or self.client_address[0] not in ("127.0.0.1", "::1")
+
+    def _authorized(self) -> bool:
+        if not PORTAL_PASSWORD or not self._remote():
             return True
         header = self.headers.get("Authorization", "")
         if header.startswith("Basic "):
@@ -1408,6 +1439,9 @@ class Handler(BaseHTTPRequestHandler):
             context = str(payload.get("context") or "").strip()[:14000]
             prompt = CHAT_RULES + "\nCurrent page: " + page + "\n\nPortal context:\n" + context
             if CLAUDE is not None:
+                if self._remote() and not take_public_ai_call():
+                    self._stream_text(PUBLIC_AI_LIMIT_MESSAGE)
+                    return
                 self._chat_claude(prompt, messages, context)
                 return
             body = json.dumps({
@@ -1614,6 +1648,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("视频为空")
             if size > MAX_VIDEO_BYTES:
                 raise ValueError(f"视频超过 {MAX_VIDEO_BYTES // 1024**3} GB 上限")
+            if self._remote() and size > PUBLIC_MAX_VIDEO_BYTES:
+                raise ValueError(f"Videos shared through this link can be up to {PUBLIC_MAX_VIDEO_BYTES / 1024**3:g} GB.")
             UPLOADS.mkdir(parents=True, exist_ok=True)
             free = shutil.disk_usage(UPLOADS).free
             if free < size + 1024**3:
@@ -1691,6 +1727,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("视频为空")
             if length > MAX_VIDEO_BYTES:
                 raise ValueError(f"视频超过 {MAX_VIDEO_BYTES // 1024**3} GB 上限")
+            if self._remote() and length > PUBLIC_MAX_VIDEO_BYTES:
+                raise ValueError(f"Videos shared through this link can be up to {PUBLIC_MAX_VIDEO_BYTES / 1024**3:g} GB.")
             content_type = self.headers.get("Content-Type", "")
             multipart = content_type.lower().startswith("multipart/form-data")
             first = b""
@@ -2036,9 +2074,12 @@ class Handler(BaseHTTPRequestHandler):
             r["has_report"] = (REPORTS / f"{r['id']}.json").is_file() or r["active"]
             r["has_hits"] = (HITS / r["id"] / "index.json").is_file() or r["active"]
         records.sort(key=lambda r: r.get("saved_at", ""), reverse=True)
-        self._json(200, {"videos": records})
+        self._json(200, {"videos": records, "can_delete": not self._remote()})
 
     def _library_delete(self) -> None:
+        if self._remote():
+            self._json(403, {"error": "Videos can only be deleted on the computer that runs the portal."})
+            return
         try:
             session_id = str(self._read_json().get("session", ""))
             record = read_record(session_id) if SESSION_ID.fullmatch(session_id) else None
@@ -2090,6 +2131,9 @@ class Handler(BaseHTTPRequestHandler):
                 if payload.get("cached_only"):
                     self._json(200, {"cached": False})
                     return
+                if self._remote() and not take_public_ai_call():
+                    self._json(429, {"error": PUBLIC_AI_LIMIT_MESSAGE})
+                    return
                 portal = payload.get("portal") if isinstance(payload.get("portal"), dict) else {}
                 result = analyze_hit_image(folder, hit, portal)
                 cache.parent.mkdir(exist_ok=True)
@@ -2130,6 +2174,9 @@ class Handler(BaseHTTPRequestHandler):
                 cached = json.loads(cache.read_text(encoding="utf-8")) if cache.is_file() else None
                 if cached and cached.get("version") == ANALYSIS_VERSION and not payload.get("refresh"):
                     self._json(200, cached)
+                    return
+                if self._remote() and not take_public_ai_call():
+                    self._json(429, {"error": PUBLIC_AI_LIMIT_MESSAGE})
                     return
                 portal = payload.get("portal") if isinstance(payload.get("portal"), dict) else {}
                 result = analyze_hit_image(folder, hit, portal)
