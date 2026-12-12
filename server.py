@@ -1283,8 +1283,13 @@ class Handler(BaseHTTPRequestHandler):
     def _static(self, path: str) -> None:
         relative = path.lstrip("/") or "index.html"
         file_path = (ROOT / relative).resolve()
-        hidden = any(part.startswith(("_", ".")) for part in Path(relative).parts) or \
-            file_path.suffix.lower() in PRIVATE_SUFFIXES  # runtime data, source code, model weights
+        parts = Path(relative).parts
+        # The detected images (_detections/<id>/*.jpg) and captures (_captures/<id>/*.png) are shown
+        # by the pages; every other runtime file, the source code and the model weights stay private.
+        shown_image = len(parts) == 3 and parts[0] in {HITS.name, CAPTURES.name} and \
+            not parts[1].startswith(".") and file_path.suffix.lower() in {".jpg", ".jpeg", ".png"}
+        hidden = not shown_image and (any(part.startswith(("_", ".")) for part in parts) or
+                                      file_path.suffix.lower() in PRIVATE_SUFFIXES)
         if hidden or (ROOT not in file_path.parents and file_path != ROOT):
             self._json(404, {"error": "未找到"})
             return
