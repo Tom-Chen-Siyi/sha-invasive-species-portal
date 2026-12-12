@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Picture Detection · Invasive Species Portal</title><link rel="stylesheet" href="assets/css/styles.css?v=36"></head><body><header data-site-header></header><main class="page"><div class="page-header"><div><span class="eyebrow">AI detection</span><h1>AI Picture Detection</h1><p class="lead detect-lead">Upload a roadside picture. The YOLO model draws species boxes and Claude analyses each species it finds.</p></div></div>
+<section class="detect-layout picture-layout">
+  <aside class="card detect-side">
+    <div><span class="eyebrow">Source</span><h3>Upload picture</h3></div>
+    <label class="upload-zone">
+      <input id="photoFile" type="file" accept="image/jpeg,image/png,image/webp,image/bmp,.jpg,.jpeg,.png,.webp,.bmp">
+      <span class="upload-icon">▣</span>
+      <strong>Choose a picture</strong>
+      <span class="muted small" id="photoName">JPG, PNG, WebP, or BMP</span>
+    </label>
+    <div class="meta-pills"><span id="modelPill">Loading model…</span><span id="confPill">Confidence —</span></div>
+    <p class="muted small">The picture is sent to the server once, the YOLO model reads it, and its boxes are drawn on top. A label is a suggestion: confirm the plant in the field.</p>
+  </aside>
+  <section class="card detect-stage">
+    <div class="detect-screen" id="screen">
+      <div class="detect-media" id="media" hidden>
+        <img id="photoImage" alt="Uploaded roadside picture">
+        <canvas id="overlay" aria-hidden="true"></canvas>
+      </div>
+      <div class="detect-placeholder" id="placeholder"><span class="placeholder-icon" aria-hidden="true">▣</span><strong id="placeholderTitle">No picture</strong><span id="placeholderText">Please upload a picture.</span><button class="btn btn-primary" id="placeholderUpload" type="button">Upload picture</button></div>
+      <div class="player-bar picture-bar" id="playerBar" hidden>
+        <div class="player-row">
+          <div class="detect-time" id="pictureInfo"></div>
+          <span class="pb-spacer"></span>
+          <button class="pb-btn" id="fsBtn" type="button" aria-label="Full screen" title="Full screen (F)"><svg class="ic-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5v2H6v3zM15 4h5v5h-2V6h-3zM18 15h2v5h-5v-2h3zM4 15h2v3h3v2H4z"/></svg><svg class="ic-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h2v5H4V7h3zM15 4h2v3h3v2h-5zM15 15h5v2h-3v3h-2zM4 15h5v5H7v-3H4z"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="detect-actions">
+      <button class="btn btn-soft" id="changeBtn" type="button">Upload another picture</button>
+      <a class="btn btn-soft" id="downloadBtn" download hidden>Download labeled picture</a>
+      <button class="btn btn-primary" id="askPhoto" type="button" hidden>Ask about this picture</button>
+      <p class="muted small" id="photoStatus">Upload a picture to begin.</p>
+    </div>
+  </section>
+  <aside class="card detect-side picture-ai">
+    <div><span class="eyebrow">This picture</span><h3>AI analysis</h3></div>
+    <div id="aiBox"><p class="muted small">Upload a picture. Claude reviews each invasive species the model finds: growth cycle, growth stage, whether it is off the main road, and how to handle it.</p></div>
+  </aside>
+</section>
+</main><footer data-site-footer></footer><script src="assets/js/data.js"></script><script src="assets/js/site.js?v=6"></script><script src="assets/js/ai-analysis.js?v=1"></script><script src="assets/js/picture.js?v=4"></script></body></html>

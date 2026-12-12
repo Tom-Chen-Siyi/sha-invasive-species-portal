@@ -1,0 +1,13 @@
+_uploads
+__pycache__
+*.pyc
+.DS_Store
+.git
+_captures
+_reports
+anthropic.env
+.env
+_detections
+_training
+_library
+_pictures

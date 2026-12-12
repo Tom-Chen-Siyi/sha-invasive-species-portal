@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Detection · Invasive Species Portal</title><link rel="stylesheet" href="assets/css/styles.css?v=36"></head><body><header data-site-header></header><main class="page"><div class="page-header"><div><span class="eyebrow">AI detection</span><h1>AI Video Detection</h1><p class="lead detect-lead">Upload a dash-cam or mobile video. The trained YOLO model draws species boxes on each frame while it plays.</p></div></div>
+<section class="detect-layout">
+  <aside class="card detect-side">
+    <div><span class="eyebrow">Source</span><h3>Upload video</h3></div>
+    <label class="upload-zone">
+      <input id="file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-msvideo,.mp4,.mov,.webm,.avi">
+      <span class="upload-icon">▶</span>
+      <strong>Choose a video</strong>
+      <span class="muted small" id="fileName">MP4, MOV, WebM, or AVI</span>
+    </label>
+    <div class="meta-pills"><span id="modelPill">Loading model…</span><span id="confPill">Confidence —</span></div>
+    <p class="muted small">The video plays in your browser. While it plays, the YOLO model reads it on the server about 10 times per second of video, a few seconds ahead, and its boxes are drawn on top. Pausing stops detection. <span id="modeNote"></span></p>
+  </aside>
+  <section class="card detect-stage">
+    <div class="detect-screen" id="screen">
+      <div class="detect-media" id="media" hidden>
+        <video id="video" playsinline preload="auto"></video>
+        <canvas id="overlay" aria-hidden="true"></canvas>
+      </div>
+      <img id="frame" alt="Labeled video frame" hidden>
+      <div class="detect-placeholder" id="placeholder"><span class="placeholder-icon" aria-hidden="true">▶</span><strong id="placeholderTitle">No video</strong><span id="placeholderText">Please upload a video.</span><button class="btn btn-primary" id="placeholderUpload" type="button">Upload video</button></div>
+      <div class="player-bar" id="playerBar" hidden>
+        <input id="scrub" type="range" min="0" max="0" value="0" step="1" disabled aria-label="Video position">
+        <div class="player-row">
+          <button class="pb-btn pb-play" id="playBtn" type="button" disabled aria-label="Play" title="Play (Space)"><svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>
+          <div class="detect-time" id="time">0:00 / 0:00</div>
+          <span class="pb-spacer"></span>
+          <button class="pb-btn" id="fsBtn" type="button" aria-label="Full screen" title="Full screen (F)"><svg class="ic-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5v2H6v3zM15 4h5v5h-2V6h-3zM18 15h2v5h-5v-2h3zM4 15h2v3h3v2H4z"/></svg><svg class="ic-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h2v5H4V7h3zM15 4h2v3h3v2h-5zM15 15h5v2h-3v3h-2zM4 15h5v5H7v-3H4z"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="detect-marks" id="marks" hidden>
+      <div class="detect-marks-track" id="marksTrack" aria-label="Where the model found plants"></div>
+      <p class="muted small" id="marksNote"></p>
+    </div>
+    <div class="detect-actions">
+      <button class="btn btn-soft" id="captureBtn" type="button" disabled title="Grab the frame on screen and run the YOLO model on it">Capture image</button>
+      <button class="btn btn-primary" id="reportBtn" type="button" disabled title="Open a summary of every detection in this video">Generate summary report</button>
+      <button class="btn btn-soft save-btn" id="saveBtn" type="button" disabled title="Keep this video, its detections, report and captures in Saved videos">☆ Save this video</button>
+      <button class="btn btn-soft hits-btn" id="hitsBtn" type="button" disabled title="See every frame where the model found an invasive species, saved with its boxes">See invasive species details <span class="hits-count" id="hitsCount" hidden></span></button>
+      <p class="muted small" id="status">Upload a video to begin.</p>
+    </div>
+    <div class="detect-save" id="saveRow" hidden>
+      <p class="muted small" id="saveNote">Not saved. Unless you save it, this video and its detections are deleted about 30 minutes after you leave this page.</p>
+    </div>
+  </section>
+  <aside class="card detect-side">
+    <div><span class="eyebrow">This video</span><h3>Label statistics</h3></div>
+    <div class="analysis-progress" id="analysis" hidden><div class="analysis-row"><span>Model analysis</span><strong id="analysisText">0%</strong></div><div class="progress"><i id="analysisBar" style="width:0%"></i></div></div>
+    <div class="metric-grid">
+      <div class="metric"><span>Frames labeled</span><strong id="framesDone">0</strong></div>
+      <div class="metric"><span>This frame</span><strong id="frameBoxes">0</strong></div>
+      <div class="metric"><span>Boxes so far</span><strong id="totalBoxes">0</strong></div>
+    </div>
+    <div id="classCounts"></div>
+    <div><span class="eyebrow">Current frame</span></div>
+    <div class="live-list" id="liveList"><div class="muted small">No boxes yet.</div></div>
+    <button class="btn btn-soft" id="askFrame" type="button" hidden>Ask about this frame</button>
+  </aside>
+</section>
+<section class="section" id="librarySection">
+  <div class="section-head"><div><span class="eyebrow">Video library</span><h2>Saved videos</h2></div><p>Videos you saved, with their results. Open the species details or the summary report from an earlier run.</p></div>
+  <div class="card library-card"><div class="table-wrap"><table class="data-table library-table"><thead><tr><th>Video</th><th>Uploaded</th><th>Length</th><th>Analysed</th><th>Invasive species found</th><th>Saved</th><th></th></tr></thead><tbody id="libraryBody"><tr><td colspan="7" class="muted small">Loading…</td></tr></tbody></table></div></div>
+</section>
+<section class="section" id="capturesSection" hidden>
+  <div class="section-head"><div><span class="eyebrow">Captured images</span><h2>Frames you captured</h2></div><p>Each capture is the frame on screen, run through the YOLO model. Box numbers on the image match the rows in its table. Coordinates are pixels in the captured image.</p></div>
+  <div class="capture-list" id="captureList"></div>
+</section>
+</main><footer data-site-footer></footer><script src="assets/js/data.js"></script><script src="assets/js/site.js?v=6"></script><script src="assets/js/detect.js?v=21"></script></body></html>

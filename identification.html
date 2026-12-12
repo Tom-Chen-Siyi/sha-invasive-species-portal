@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Field Identification Aid · Invasive Species Portal</title>
+  <link rel="stylesheet" href="assets/css/styles.css?v=36">
+</head>
+<body>
+  <header data-site-header></header>
+  <main class="page">
+    <div class="page-header">
+      <div>
+        <span class="eyebrow">Field identification aid</span>
+        <h1>Narrow the possibilities</h1>
+        <p class="lead">Choose the observations that best match the plant. The tool ranks the four project species and provides a short field checklist for confirmation.</p>
+      </div>
+    </div>
+    <div class="alert alert-warning" style="margin-bottom:18px">
+      <div>!</div>
+      <div><strong>Identification support only</strong>This tool does not replace botanical confirmation. Similar native and ornamental plants may share individual features.</div>
+    </div>
+    <section class="identify-grid">
+      <aside class="card question-card">
+        <h3>Observed features</h3>
+        <p class="muted small" style="margin-top:7px">Select one answer in each group where possible.</p>
+        <p class="muted small" style="margin-top:6px">Ranking updates automatically as you select answers.</p>
+        <div id="questions"></div>
+        <div style="display:flex;gap:9px;margin-top:18px">
+          <button class="btn btn-soft" id="resetBtn">Reset</button>
+        </div>
+      </aside>
+      <div class="identify-results">
+        <div class="section-head" style="margin-bottom:14px">
+          <div>
+            <span class="eyebrow">Ranked results</span>
+            <h2>Likely matches</h2>
+          </div>
+        </div>
+        <div class="result-cards" id="results"></div>
+        <div class="card" style="margin-top:18px">
+          <div class="card-top"><h3>Recommended field photo set</h3></div>
+          <div class="card-body">
+            <div class="grid grid-3">
+              <div class="quick-item"><span>Context</span><strong>Whole plant and surrounding ROW</strong></div>
+              <div class="quick-item"><span>Growth form</span><strong>Single stem, thicket, colony, or stand</strong></div>
+              <div class="quick-item"><span>Details</span><strong>Leaves, bark or culm, flower, seed, and root spread cues</strong></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer data-site-footer></footer>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/site.js?v=6"></script>
+  <script src="assets/js/identify.js"></script>
+</body>
+</html>

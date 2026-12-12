@@ -1,0 +1,21 @@
+# runtime data written by server.py (uploaded videos, results, training jobs)
+_uploads/
+_detections/
+_reports/
+_captures/
+_training/
+_library/
+_pictures/
+# secrets: the Claude API key lives in ../anthropic.env, never in this folder
+anthropic.env
+.env
+# Python / OS
+__pycache__/
+*.pyc
+.DS_Store
+# older model weights (the portal uses weights/best.pt)
+weights/best_v4.*
+weights/best_public_train.*
+# local screenshots
+layout_*.png
+overlay.png
