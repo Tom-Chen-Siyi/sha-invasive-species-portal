@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import hmac
 import cgi
 import csv
 import io
@@ -63,6 +64,10 @@ TRAINING = ROOT / "_training"  # image folders labelled by the model and split i
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 MAX_IMAGE_BYTES = 100 * 1024**2
 HOST = os.environ.get("HOST", "127.0.0.1")
+# Optional sign-in for a public deployment (e.g. Hugging Face Spaces): when PORTAL_PASSWORD is set,
+# every page and API call needs this user name and password (HTTP Basic auth over HTTPS).
+PORTAL_USER = os.environ.get("PORTAL_USER", "mdot")
+PORTAL_PASSWORD = os.environ.get("PORTAL_PASSWORD", "")
 PORT = int(os.environ.get("PORT", "8088"))
 CONF = float(os.environ.get("CONF", "0.25"))
 # Gap (seconds) that still counts as the same occurrence when building segments.
@@ -635,6 +640,66 @@ def cleanup_uploads() -> list[str]:
     return removed
 
 
+def open_uploaded_video(session_id: str, dest: Path, original: str) -> dict:
+    """A video file is on disk (whole upload or all chunks): open it as a new session."""
+    cap = cv2.VideoCapture(str(dest))
+    if not cap.isOpened():
+        dest.unlink(missing_ok=True)
+        raise ValueError("这个视频打不开")
+    frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or 0) or 30.0
+    if frames < 1:
+        cap.release()
+        dest.unlink(missing_ok=True)
+        raise ValueError("视频里没有可读的画面")
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(original).stem).strip("_")[:60] or "video"
+    SESSIONS[session_id] = {
+        "id": session_id,
+        "name": original,
+        "stem": stem,
+        "cap": cap,
+        "fps": fps,
+        "frames": frames,
+        "cursor": 0,
+        "cap_lock": threading.Lock(),
+        "hits_lock": threading.Lock(),
+        "hits": [],
+        "uploaded_at": time.strftime("%Y-%m-%d %H:%M:%S %Z"),
+        "touched": time.time(),
+        "video_size": [int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)],
+        "step": sample_step(fps),
+        "cache": {},
+        "path": dest,
+        "log": {},
+        "captures": [],
+    }
+    write_record({"id": session_id, "video": original, "video_file": dest.name,
+                  "uploaded_at": SESSIONS[session_id]["uploaded_at"], "saved": False})
+    for other_id, other in SESSIONS.items():  # one video at a time
+        if other_id != session_id and other.get("completing"):
+            other["stop"] = True
+            other["full"] = False
+    return {"id": session_id, "fps": fps, "frames": frames, "step": SESSIONS[session_id]["step"]}
+
+
+# ---- chunked upload: the browser sends the video in pieces (Cloudflare allows at most 100 MB
+# per request), each appended at its offset; a lost piece is simply sent again.
+UPLOAD_CHUNK = 32 * 1024 * 1024
+UPLOAD_PARTS: dict[str, dict] = {}
+UPLOAD_PARTS_LOCK = threading.Lock()
+VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".avi", ".mkv", ".m4v"}
+
+
+def cleanup_partial_uploads() -> None:
+    """Drop uploads that stopped arriving an hour ago (tab closed mid-upload)."""
+    now = time.time()
+    with UPLOAD_PARTS_LOCK:
+        for upload_id, part in list(UPLOAD_PARTS.items()):
+            if now - part["touched"] > 3600:
+                UPLOAD_PARTS.pop(upload_id, None)
+                part["path"].unlink(missing_ok=True)
+
+
 def cleanup_pictures() -> None:
     """Delete Picture Detection results older than UPLOAD_MAX_AGE_S."""
     if not PICTURES.is_dir():
@@ -650,6 +715,7 @@ def cleanup_loop() -> None:
     while True:
         try:
             discard_unsaved()
+            cleanup_partial_uploads()
             if time.time() - last_uploads >= CLEANUP_EVERY_S:
                 last_uploads = time.time()
                 cleanup_uploads()
@@ -1207,7 +1273,36 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _authorized(self) -> bool:
+        if not PORTAL_PASSWORD:
+            return True
+        # Opened on this computer itself (not through the Cloudflare tunnel, which always adds
+        # Cf-Connecting-IP / Cf-Ray, and not through another proxy): no sign-in needed.
+        forwarded = any(self.headers.get(h) for h in ("Cf-Connecting-IP", "Cf-Ray", "X-Forwarded-For", "Forwarded"))
+        if self.client_address[0] in ("127.0.0.1", "::1") and not forwarded:
+            return True
+        header = self.headers.get("Authorization", "")
+        if header.startswith("Basic "):
+            try:
+                user, _, password = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+            except Exception:
+                user = password = ""
+            if hmac.compare_digest(user.encode(), PORTAL_USER.encode()) and \
+                    hmac.compare_digest(password.encode(), PORTAL_PASSWORD.encode()):
+                return True
+        body = b"Sign in to use the MDOT SHA Invasive Species Portal."
+        self.close_connection = True  # a POST body may be left unread
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="MDOT SHA Invasive Species Portal", charset="UTF-8"')
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return False
+
     def do_GET(self) -> None:
+        if not self._authorized():
+            return
         parsed = urlparse(self.path)
         path = unquote(parsed.path)
         if path == "/api/detect/frame":
@@ -1241,6 +1336,8 @@ class Handler(BaseHTTPRequestHandler):
         self._static(path)
 
     def do_POST(self) -> None:
+        if not self._authorized():
+            return
         path = unquote(urlparse(self.path).path)
         if path == "/api/chat":
             self._chat()
@@ -1274,6 +1371,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/detect/picture-analysis":
             self._picture_analysis()
+            return
+        if path == "/api/detect/upload/start":
+            self._upload_start()
+            return
+        if path == "/api/detect/upload/chunk":
+            self._upload_chunk(parse_qs(urlparse(self.path).query))
+            return
+        if path == "/api/detect/upload/finish":
+            self._upload_finish(parse_qs(urlparse(self.path).query))
             return
         if path != "/api/detect/upload":
             self._json(404, {"error": "未找到"})
@@ -1496,6 +1602,83 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             self._json(400, {"error": str(exc)})
 
+    def _upload_start(self) -> None:
+        try:
+            payload = self._read_json()
+            original = Path(str(payload.get("name") or "video.mp4")).name
+            size = int(payload.get("size") or 0)
+            suffix = Path(original).suffix.lower() or ".mp4"
+            if suffix not in VIDEO_SUFFIXES:
+                raise ValueError("请上传 mp4、mov、webm、avi、mkv 或 m4v")
+            if size <= 0:
+                raise ValueError("视频为空")
+            if size > MAX_VIDEO_BYTES:
+                raise ValueError(f"视频超过 {MAX_VIDEO_BYTES // 1024**3} GB 上限")
+            UPLOADS.mkdir(parents=True, exist_ok=True)
+            free = shutil.disk_usage(UPLOADS).free
+            if free < size + 1024**3:
+                raise ValueError(f"服务器磁盘空间不足（剩余 {free / 1024**3:.1f} GB）")
+            upload_id = uuid.uuid4().hex
+            dest = UPLOADS / f"{upload_id}{suffix}"
+            dest.write_bytes(b"")
+            with UPLOAD_PARTS_LOCK:
+                UPLOAD_PARTS[upload_id] = {"path": dest, "name": original, "size": size, "received": 0,
+                                           "lock": threading.Lock(), "touched": time.time()}
+            self._json(200, {"upload": upload_id, "chunk": UPLOAD_CHUNK})
+        except Exception as exc:
+            self._json(400, {"error": str(exc)})
+
+    def _upload_chunk(self, query: dict) -> None:
+        try:
+            upload_id = query.get("upload", [""])[0]
+            offset = int(query.get("offset", ["-1"])[0])
+            part = UPLOAD_PARTS.get(upload_id)
+            if part is None:
+                raise ValueError("上传已失效，请重新上传")
+            length = int(self.headers.get("Content-Length", "0") or "0")
+            if length <= 0 or length > UPLOAD_CHUNK * 2:
+                raise ValueError("分块大小不正确")
+            with part["lock"]:
+                if offset != part["received"]:  # a resent or out-of-order piece: tell the page where to go on
+                    self.rfile.read(length)
+                    self._json(409, {"error": "offset", "received": part["received"]})
+                    return
+                if offset + length > part["size"]:
+                    raise ValueError("分块超出文件大小")
+                remaining = length
+                with part["path"].open("ab") as handle:
+                    while remaining > 0:
+                        chunk = self.rfile.read(min(4 * 1024 * 1024, remaining))
+                        if not chunk:
+                            break
+                        handle.write(chunk)
+                        remaining -= len(chunk)
+                if remaining:
+                    with part["path"].open("r+b") as handle:  # cut the incomplete piece back off
+                        handle.truncate(part["received"])
+                    raise ValueError("分块上传中断")
+                part["received"] += length
+                part["touched"] = time.time()
+            self._json(200, {"received": part["received"]})
+        except Exception as exc:
+            self.close_connection = True
+            self._json(400, {"error": str(exc)})
+
+    def _upload_finish(self, query: dict) -> None:
+        upload_id = query.get("upload", [""])[0]
+        with UPLOAD_PARTS_LOCK:
+            part = UPLOAD_PARTS.pop(upload_id, None)
+        try:
+            if part is None:
+                raise ValueError("上传已失效，请重新上传")
+            if part["received"] != part["size"]:
+                raise ValueError("上传不完整，请重新上传")
+            self._json(200, open_uploaded_video(upload_id, part["path"], part["name"]))
+        except Exception as exc:
+            if part is not None:
+                part["path"].unlink(missing_ok=True)
+            self._json(400, {"error": str(exc)})
+
     def _upload(self) -> None:
         """Stream the raw request body (the video file itself) straight to disk.
 
@@ -1559,45 +1742,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("上传不完整，请重新上传")
                     pending = pending[:end]
                 handle.write(pending)
-            cap = cv2.VideoCapture(str(dest))
-            if not cap.isOpened():
-                dest.unlink(missing_ok=True)
-                raise ValueError("这个视频打不开")
-            frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-            fps = float(cap.get(cv2.CAP_PROP_FPS) or 0) or 30.0
-            if frames < 1:
-                cap.release()
-                dest.unlink(missing_ok=True)
-                raise ValueError("视频里没有可读的画面")
-            stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(original).stem).strip("_")[:60] or "video"
-            SESSIONS[session_id] = {
-                "id": session_id,
-                "name": original,
-                "stem": stem,
-                "cap": cap,
-                "fps": fps,
-                "frames": frames,
-                "cursor": 0,
-                "cap_lock": threading.Lock(),
-                "hits_lock": threading.Lock(),
-                "hits": [],
-                "uploaded_at": time.strftime("%Y-%m-%d %H:%M:%S %Z"),
-                "touched": time.time(),
-                "video_size": [int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)],
-                "step": sample_step(fps),
-                "cache": {},
-                "path": dest,
-                "log": {},
-                "captures": [],
-            }
-            write_record({"id": session_id, "video": original, "video_file": dest.name,
-                          "uploaded_at": SESSIONS[session_id]["uploaded_at"], "saved": False})
-            for other_id, other in SESSIONS.items():  # one video at a time
-                if other_id != session_id and other.get("completing"):
-                    other["stop"] = True
-                    other["full"] = False
-            self._json(200, {"id": session_id, "fps": fps, "frames": frames,
-                             "step": SESSIONS[session_id]["step"]})
+            self._json(200, open_uploaded_video(session_id, dest, original))
         except Exception as exc:
             if dest is not None and dest.exists() and not any(
                     sess.get("path") == dest for sess in SESSIONS.values()):
@@ -2155,7 +2300,7 @@ def main() -> None:
     discard_unsaved(startup=True)
     threading.Thread(target=cleanup_loop, daemon=True).start()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"网站已启动: http://{HOST}:{PORT}/", flush=True)
+    print(f"网站已启动: http://{HOST}:{PORT}/" + ("  (需要登录)" if PORTAL_PASSWORD else ""), flush=True)
     print(f"视频检测: http://{HOST}:{PORT}/detect.html", flush=True)
     print(f"Ask AI: {'Claude API (' + CLAUDE_MODEL + ', effort ' + CLAUDE_EFFORT + ')' if CLAUDE else 'local Ollama (' + CHAT_MODEL + ') — no ANTHROPIC_API_KEY'}", flush=True)
     print("关闭这个窗口，或按 Ctrl+C，即可退出", flush=True)

@@ -753,34 +753,70 @@
     return bytes >= 1024 ** 3 ? (bytes / 1024 ** 3).toFixed(2) + " GB" : (bytes / 1024 ** 2).toFixed(0) + " MB";
   }
 
-  // Send the file itself as the request body so the server can stream it to disk.
-  // XMLHttpRequest (not fetch) because it reports upload progress.
-  function uploadVideo(file) {
+  // Send the video in pieces (Cloudflare and other proxies limit one request to 100 MB):
+  // start -> chunk, chunk, ... -> finish. A failed piece is sent again from where the server is.
+  // XMLHttpRequest (not fetch) because it reports upload progress within each piece.
+  async function postJson(url, body) {
+    const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (!data.error && [404, 405, 501].includes(response.status)) throw new Error("Uploads need the portal server (python server.py); this site has no server.");
+      throw new Error(data.error || `Upload failed (HTTP ${response.status})`);
+    }
+    return data;
+  }
+
+  function sendChunk(url, blob, onProgress) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      const started = Date.now();
-      xhr.open("POST", "/api/detect/upload");
+      xhr.open("POST", url);
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
-      xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
-      xhr.upload.onprogress = (event) => {
-        if (!event.lengthComputable) return;
-        const pct = (event.loaded / event.total) * 100;
-        const secs = (Date.now() - started) / 1000;
-        const rate = secs > 0 ? event.loaded / secs : 0;
-        const left = rate > 0 ? (event.total - event.loaded) / rate : 0;
-        setStatus(`Uploading ${file.name}: ${pct.toFixed(1)}% (${sizeText(event.loaded)} / ${sizeText(event.total)})` +
-          (pct < 100 && secs > 2 ? `, about ${clock(left)} left` : pct >= 100 ? ". Opening video…" : ""));
-      };
+      xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(event.loaded); };
       xhr.onload = () => {
         let data = {};
         try { data = JSON.parse(xhr.responseText); } catch (_) { /* keep empty */ }
-        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-        else if (!data.error && [404, 405, 501].includes(xhr.status)) reject(new Error("Uploads need the portal server (python server.py); this site has no server."));
-        else reject(new Error(data.error || `Upload failed (HTTP ${xhr.status})`));
+        resolve({ status: xhr.status, data });
       };
-      xhr.onerror = () => reject(new Error("Upload failed: connection lost."));
-      xhr.send(file);
+      xhr.onerror = () => reject(new Error("connection lost"));
+      xhr.send(blob);
     });
+  }
+
+  async function uploadVideo(file) {
+    const started = Date.now();
+    const report = (sent) => {
+      const pct = (sent / file.size) * 100;
+      const secs = (Date.now() - started) / 1000;
+      const rate = secs > 0 ? sent / secs : 0;
+      const left = rate > 0 ? (file.size - sent) / rate : 0;
+      setStatus(`Uploading ${file.name}: ${pct.toFixed(1)}% (${sizeText(sent)} / ${sizeText(file.size)})` +
+        (pct < 100 && secs > 2 ? `, about ${clock(left)} left` : pct >= 100 ? ". Opening video…" : ""));
+    };
+    const { upload, chunk } = await postJson("/api/detect/upload/start", { name: file.name, size: file.size });
+    let offset = 0;
+    let failures = 0;
+    while (offset < file.size) {
+      const end = Math.min(file.size, offset + chunk);
+      let result;
+      try {
+        result = await sendChunk(`/api/detect/upload/chunk?upload=${upload}&offset=${offset}`, file.slice(offset, end), (n) => report(offset + n));
+      } catch (error) {
+        result = { status: 0, data: {} };
+      }
+      if (result.status === 200) {
+        offset = result.data.received;
+        failures = 0;
+      } else if (result.status === 409 && typeof result.data.received === "number") {
+        offset = result.data.received; // the server already has more (or less): go on from there
+      } else if (++failures <= 5) {
+        setStatus(`Upload interrupted, retrying (${failures}/5)…`);
+        await new Promise((r) => setTimeout(r, 1500 * failures));
+      } else {
+        throw new Error(result.data.error || "Upload failed: connection lost.");
+      }
+      report(offset);
+    }
+    return postJson(`/api/detect/upload/finish?upload=${upload}`);
   }
 
   $("marksTrack").addEventListener("click", (event) => {
