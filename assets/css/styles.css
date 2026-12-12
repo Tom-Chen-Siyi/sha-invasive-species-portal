@@ -728,3 +728,7 @@ body:not(.ai-open) .ai-tab{display:block}
 .lib-progress .ai-spinner{display:inline-block;vertical-align:-2px;margin-right:4px}
 .lib-continue{white-space:nowrap}
 .server-note{margin:18px 0 6px}
+/* static hosting (no server): upload controls are off */
+.upload-zone.is-disabled{opacity:.55;cursor:not-allowed;filter:grayscale(.6)}
+.upload-zone.is-disabled input{pointer-events:none}
+.no-server .detect-placeholder .btn:disabled{opacity:.5;cursor:not-allowed}

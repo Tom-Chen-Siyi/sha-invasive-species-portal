@@ -775,6 +775,7 @@
         let data = {};
         try { data = JSON.parse(xhr.responseText); } catch (_) { /* keep empty */ }
         if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        else if (!data.error && [404, 405, 501].includes(xhr.status)) reject(new Error("Uploads need the portal server (python server.py); this site has no server."));
         else reject(new Error(data.error || `Upload failed (HTTP ${xhr.status})`));
       };
       xhr.onerror = () => reject(new Error("Upload failed: connection lost."));

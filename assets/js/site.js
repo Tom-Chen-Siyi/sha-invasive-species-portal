@@ -298,5 +298,17 @@ function mountAssistant(){
     note.className = 'alert alert-warning server-note';
     note.innerHTML = '<div>!</div><div><strong>This feature needs the portal server</strong>Detection, training and AI analysis run on the Python server (YOLO model + Claude API), which a static site such as GitHub Pages does not provide. Download the code and run <code>python server.py</code> to use this page — see the README.</div>';
     main.prepend(note);
+    // nothing can be uploaded without the server: turn the upload controls off and say why
+    document.body.classList.add('no-server');
+    document.querySelectorAll('main input[type=file]').forEach((input) => { input.disabled = true; });
+    document.querySelectorAll('main .upload-zone').forEach((zone) => {
+      zone.classList.add('is-disabled');
+      zone.title = 'Needs the portal server (python server.py)';
+      const hint = zone.querySelector('.muted');
+      if (hint) hint.textContent = 'Not available here: run the portal server to upload.';
+    });
+    ['placeholderUpload', 'changeBtn', 'startBtn'].forEach((id) => { const b = document.getElementById(id); if (b) b.disabled = true; });
+    const ph = document.getElementById('placeholderText');
+    if (ph) ph.textContent = 'Uploads need the portal server, which this static site does not have.';
   });
 })();
