@@ -1,5 +1,5 @@
-// Claude's analysis of one image, rendered the same way everywhere it appears:
-// "See invasive species details" (video images) and AI Picture Detection.
+// AI analysis of one image, rendered the same way everywhere it appears:
+// "See invasive species details" (video images) and AI Decision.
 window.AIAnalysis = (function () {
   const COLORS = { 0: "#2f6db2", 1: "#158a8a", 2: "#c98a20", 3: "#c94b55" };
   const KEYS = { 0: "callery", 1: "bamboo", 2: "phragmites", 3: "tree" };
@@ -22,7 +22,7 @@ window.AIAnalysis = (function () {
 
   function speciesHtml(sp, classId) {
     const portal = portalInfo[KEYS[classId]] || {};
-    const months = portal.treatmentMonths ? ` (portal window: ${portal.treatmentMonths.map((m) => MONTHS[m - 1]).join("–")})` : "";
+    const months = portal.treatmentMonths ? ` (recommended window: ${portal.treatmentMonths.map((m) => MONTHS[m - 1]).join("–")})` : "";
     return `<div class="ai-species">
       <h4><span class="hits-tag" style="--c:${COLORS[classId] || "#5b6b78"}">${esc(sp.name)}</span>${sp.visible_in_image !== "yes" ? `<span class="ai-warn">Visible: ${esc(sp.visible_in_image)}</span>` : ""}</h4>
       <dl class="ai-dl">
@@ -39,7 +39,7 @@ window.AIAnalysis = (function () {
       return `<summary><span class="ai-title">AI analysis</span><span class="ai-line ai-keys">${keys}</span></summary>`;
     }
     if (entry.status === "error") return `<summary><span class="ai-title">AI analysis</span><span class="ai-line ai-bad">Failed</span></summary>`;
-    return `<summary><span class="ai-title">AI analysis</span><span class="ai-line"><span class="ai-spinner"></span>${entry.status === "loading" ? "Claude is reading this image…" : "Waiting…"}</span></summary>`;
+    return `<summary><span class="ai-title">AI analysis</span><span class="ai-line"><span class="ai-spinner"></span>${entry.status === "loading" ? "Analyzing this image…" : "Waiting…"}</span></summary>`;
   }
 
   // entry: {status: "queued"|"loading"|"done"|"error", result, error}; id goes on the Regenerate / Try again buttons
@@ -55,15 +55,15 @@ window.AIAnalysis = (function () {
     } else if (entry.status === "error") {
       body = `<div class="ai-error">${esc(entry.error)} <button type="button" class="ai-redo" data-retry="${esc(id)}">Try again</button></div>`;
     } else {
-      body = `<p class="muted small">The analysis appears here when Claude finishes.</p>`;
+      body = `<p class="muted small">The analysis will appear here shortly.</p>`;
     }
     return summary(entry) + `<div class="ai-body">${body}</div>`;
   }
 
   async function request(url, payload) {
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, portal: portalInfo }) });
-    const data = await res.json().catch(() => ({ error: `Server error ${res.status}` }));
-    if (!res.ok || data.error) throw new Error(data.error || `Server error ${res.status}`);
+    const data = await res.json().catch(() => ({ error: `Something went wrong (error ${res.status}). Please try again.` }));
+    if (!res.ok || data.error) throw new Error(data.error || `Something went wrong (error ${res.status}). Please try again.`);
     return data;
   }
 

@@ -3,7 +3,7 @@
   const root = location.pathname.includes('/species/') ? '../' : '';
   const navItems = [
     ['index.html','Dashboard'],['about.html','Project'],['map.html','Map'],['species.html','Species'],
-    ['identification.html','Identify'],['detect.html','Video Detection'],['picture.html','Picture Detection'],['training.html','Training'],['treatment-library.html','Management'],['decision-support.html','Decision Support'],
+    ['identification.html','Identify'],['training.html','Labeling/Training'],['detect.html','Video Detection'],['picture.html','AI Decision'],['treatment-library.html','Management'],['decision-support.html','Decision Support'],
     ['action-tracking.html','Action Tracking'],['references.html','References']
   ];
   const header = document.querySelector('[data-site-header]');
@@ -42,8 +42,8 @@
 function mountAssistant(){
   const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const prompts={
-    'detect.html':['How does video labeling work?','Which species can the model detect?'],
-    'picture.html':['What picture works best for identification?','Which species can the model detect?'],
+    'detect.html':['How does video detection work?','Which species can be detected?'],
+    'picture.html':['What picture works best for identification?','Which species can be detected?'],
     'map.html':['What do the map records represent?','How should a new detection be reviewed?'],
     'decision-support.html':['What changes a management recommendation?','How do I use Decision Support?'],
     'identification.html':['How do I tell these four plants apart?','What photos should I take in the field?'],
@@ -177,8 +177,8 @@ function mountAssistant(){
     const refs=(PORTAL_DATA.references||[]).map(ref=>`${ref.title} — ${ref.authors} (${(ref.tags||[]).join(', ')})`).join('\n');
     const focusBlock=currentFocus?`The user is looking at this item. Answer about it.\n${currentFocus.summary}\n\n`:'';
     return focusBlock+[
-      'Pages: Dashboard, Project framework with six tasks, demonstration map, species library, field identification aid, YOLO video detection, photo identification, treatment library, seasonal calendar, decision support, action tracking, and evidence library.',
-      'Detection classes: 0 Callery pear, 1 Running bamboo, 2 Phragmites, 3 Tree-of-heaven. The detection page uses best.pt at confidence 0.25 and labels uploaded dash-cam or mobile video frame by frame.',
+      'Pages: Dashboard, Project framework with six tasks, demonstration map, species library, field identification aid, Labeling/Training (build a labeled photo dataset), Video Detection, AI Decision (photo check with suggested next steps), treatment library, seasonal calendar, decision support, action tracking, and evidence library.',
+      'Detection classes: 0 Callery pear, 1 Running bamboo, 2 Phragmites, 3 Tree-of-heaven. Video Detection outlines these plants in uploaded dash-cam or phone video while it plays (minimum confidence 0.25). Describe these features in plain, user-facing words; do not name the underlying software or AI models.',
       'Workflow: observe, detect, confirm, prioritize, act, update. The prototype does not connect to SHA production GIS, dispatch, herbicide authorization, or asset management.',
       species,
       'Demonstration records, not SHA-verified locations:\n'+sites,
@@ -286,7 +286,7 @@ function mountAssistant(){
   render();
 }
 
-// Pages that need server.py (YOLO model, Claude API). On a static host such as GitHub Pages
+// Pages that need server.py (detection model, AI analysis). On a static host such as GitHub Pages
 // there is no /api, so say so at the top of the page instead of failing silently.
 (function(){
   const page = location.pathname.split('/').pop() || 'index.html';
@@ -296,19 +296,19 @@ function mountAssistant(){
     if (!main) return;
     const note = document.createElement('div');
     note.className = 'alert alert-warning server-note';
-    note.innerHTML = '<div>!</div><div><strong>This feature needs the portal server</strong>Detection, training and AI analysis run on the Python server (YOLO model + Claude API), which a static site such as GitHub Pages does not provide. Download the code and run <code>python server.py</code> to use this page — see the README.</div>';
+    note.innerHTML = '<div>!</div><div><strong>Not available on this version of the site</strong>Detection, labeling and AI analysis are available in the full portal. The species guides, map and management pages work here as usual.</div>';
     main.prepend(note);
     // nothing can be uploaded without the server: turn the upload controls off and say why
     document.body.classList.add('no-server');
     document.querySelectorAll('main input[type=file]').forEach((input) => { input.disabled = true; });
     document.querySelectorAll('main .upload-zone').forEach((zone) => {
       zone.classList.add('is-disabled');
-      zone.title = 'Needs the portal server (python server.py)';
+      zone.title = 'Uploading is not available on this version of the site';
       const hint = zone.querySelector('.muted');
-      if (hint) hint.textContent = 'Not available here: run the portal server to upload.';
+      if (hint) hint.textContent = 'Uploading is not available on this version of the site.';
     });
     ['placeholderUpload', 'changeBtn', 'startBtn'].forEach((id) => { const b = document.getElementById(id); if (b) b.disabled = true; });
     const ph = document.getElementById('placeholderText');
-    if (ph) ph.textContent = 'Uploads need the portal server, which this static site does not have.';
+    if (ph) ph.textContent = 'Uploading is not available on this version of the site.';
   });
 })();

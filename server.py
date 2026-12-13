@@ -130,6 +130,15 @@ def model_label() -> str:
         return json.loads(sidecar.read_text(encoding="utf-8")).get("label") or WEIGHTS.name
     except (OSError, ValueError):
         return WEIGHTS.name
+
+
+def display_model_label() -> str:
+    """Model name shown to users, e.g. "Plant detector v5 (2026-12-10)", without framework names."""
+    label = model_label()
+    version = re.search(r"\bv\d+\b", label)
+    date = re.search(r"\d{4}-\d{2}-\d{2}", label)
+    text = "Plant detector" + (f" {version.group(0)}" if version else "")
+    return text + (f" ({date.group(0)})" if date else "")
 # Ask AI: Claude API when a key is configured, else the local Ollama model, else portal text search.
 # The key comes from the ANTHROPIC_API_KEY env var, or from ../anthropic.env (outside the served
 # folder, so it is never downloadable). Never put the key in this file or under ROOT.
@@ -205,7 +214,8 @@ def load_model() -> None:
 
 def require_model() -> None:
     if MODEL is None:
-        raise RuntimeError(MODEL_ERROR or "The detection model is still starting. Wait a few seconds and try again.")
+        raise RuntimeError("Detection is not available right now. Please try again later." if MODEL_ERROR
+                           else "Detection is still starting. Wait a few seconds and try again.")
 
 
 def fit_frame(frame: np.ndarray, max_width: int = 1280) -> np.ndarray:
@@ -272,7 +282,7 @@ def read_frame(session: dict, index: int) -> np.ndarray:
         ok, frame = cap.read()
         session["cursor"] = index + 1
     if not ok or frame is None:
-        raise ValueError("这一帧读不出来")
+        raise ValueError("This frame could not be read.")
     frame = fit_frame(frame)
     session.setdefault("size", [frame.shape[1], frame.shape[0]])
     return frame
@@ -298,7 +308,7 @@ def label_frame(session: dict, index: int) -> dict:
         session["log"].setdefault(index, detections)
     ok_jpg, encoded = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
     if not ok_jpg:
-        raise ValueError("画面编码失败")
+        raise ValueError("This frame could not be prepared. Please try again.")
     payload = {
         "index": index,
         "time": index / session["fps"],
@@ -345,7 +355,7 @@ def capture_frame(session: dict, index: int) -> dict:
         "time_label": clock(seconds),
         "width": int(frame.shape[1]),
         "height": int(frame.shape[0]),
-        "model": model_label(),
+        "model": display_model_label(),
         "conf_threshold": CONF,
         "captured_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "detections": detections,
@@ -417,7 +427,7 @@ def best_hits(hits: list[dict], fps: float) -> list[dict]:
 
 def hits_dict(session: dict, hits: list[dict]) -> dict:
     return {
-        "session": session["id"], "video": session["name"], "model": model_label(),
+        "session": session["id"], "video": session["name"], "model": display_model_label(),
         "conf_threshold": CONF, "fps": round(session["fps"], 3), "frames": session["frames"],
         "duration": round(session["frames"] / session["fps"], 3),
         "analysis_fps": round(session["fps"] / session["step"], 2),
@@ -598,7 +608,7 @@ def build_report(session: dict) -> dict:
         "generated_at": time.strftime("%Y-%m-%d %H:%M:%S %Z"),
         "uploaded_at": session.get("uploaded_at", ""),
         "video_size": session.get("video_size"),
-        "model": model_label(),
+        "model": display_model_label(),
         "weights": WEIGHTS.name,
         "conf_threshold": CONF,
         "fps": round(fps, 3),
@@ -673,13 +683,13 @@ def open_uploaded_video(session_id: str, dest: Path, original: str) -> dict:
     cap = cv2.VideoCapture(str(dest))
     if not cap.isOpened():
         dest.unlink(missing_ok=True)
-        raise ValueError("这个视频打不开")
+        raise ValueError("This video could not be opened.")
     frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     fps = float(cap.get(cv2.CAP_PROP_FPS) or 0) or 30.0
     if frames < 1:
         cap.release()
         dest.unlink(missing_ok=True)
-        raise ValueError("视频里没有可读的画面")
+        raise ValueError("No readable frames were found in this video.")
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(original).stem).strip("_")[:60] or "video"
     SESSIONS[session_id] = {
         "id": session_id,
@@ -822,7 +832,7 @@ def snapshot_session(session: dict) -> dict:
             "saved_at": record.get("saved_at") or time.strftime("%Y-%m-%d %H:%M:%S"),
             "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "duration": round(session["frames"] / session["fps"], 3), "frames": session["frames"],
-            "video_size": session.get("video_size"), "model": model_label(),
+            "video_size": session.get("video_size"), "model": display_model_label(),
             "samples_done": report["samples_done"], "samples_total": report["samples_total"],
             "images": len(hits), "occurrences": occurrence_counts(hits),
             "captures": len(session["captures"]), "total_boxes": report["total_boxes"],
@@ -988,7 +998,7 @@ JOB_ID = re.compile(r"^[0-9a-f]{32}$")
 
 def job_dir(job_id: str) -> Path:
     if not JOB_ID.match(job_id or ""):
-        raise ValueError("任务编号不正确")
+        raise ValueError("This dataset could not be found.")
     return TRAINING / job_id
 
 
@@ -1010,7 +1020,7 @@ def get_job(job_id: str) -> dict:
                 job["state"] = "interrupted"
             JOBS[job_id] = job
     if job is None:
-        raise ValueError("找不到这个训练数据任务")
+        raise ValueError("This dataset could not be found.")
     return job
 
 
@@ -1019,7 +1029,7 @@ def safe_relative(name: str) -> Path:
     parts = [re.sub(r"[^\w.\- ]+", "_", part).strip() for part in name.replace("\\", "/").split("/")]
     parts = [part for part in parts if part and part not in {".", ".."}]
     if not parts:
-        raise ValueError("文件名不正确")
+        raise ValueError("Invalid file name.")
     return Path(*parts)
 
 
@@ -1062,7 +1072,7 @@ def run_training_job(job: dict) -> None:
         items = []
         for index, path in enumerate(files):
             if job.get("cancel"):
-                raise RuntimeError("已取消")
+                raise RuntimeError("Cancelled.")
             frame = cv2.imread(str(path), cv2.IMREAD_COLOR)
             if frame is None:
                 job["failed"].append(str(path.relative_to(raw)))
@@ -1230,7 +1240,7 @@ def species_key(class_id: int) -> str:
 
 def analyze_hit_image(folder: Path, hit: dict, portal: dict) -> dict:
     if CLAUDE is None:
-        raise RuntimeError("The Claude API is not set up on this server (no ANTHROPIC_API_KEY in anthropic.env).")
+        raise RuntimeError("AI analysis is not available right now.")
     image = (folder / hit["name"]).read_bytes()
     boxes = "\n".join(f"#{d.get('n', i + 1)} {d['name']} (model confidence {d['conf']:.2f}), box x1,y1,x2,y2 = {d['box']}"
                       for i, d in enumerate(hit["detections"]))
@@ -1256,9 +1266,9 @@ def analyze_hit_image(folder: Path, hit: dict, portal: dict) -> dict:
             fallbacks="default",
         )
     if response.stop_reason == "refusal":
-        raise RuntimeError("Claude declined to analyse this image.")
+        raise RuntimeError("This image could not be analyzed. Please try another one.")
     if response.stop_reason == "max_tokens":
-        raise RuntimeError("Claude's analysis was cut off. Try again.")
+        raise RuntimeError("The analysis was cut off. Please try again.")
     text = "".join(block.text for block in response.content if block.type == "text")
     result = json.loads(text)
     result.update(image=hit["name"], model=response.model, created_at=time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -1291,12 +1301,12 @@ class Handler(BaseHTTPRequestHandler):
         hidden = not shown_image and (any(part.startswith(("_", ".")) for part in parts) or
                                       file_path.suffix.lower() in PRIVATE_SUFFIXES)
         if hidden or (ROOT not in file_path.parents and file_path != ROOT):
-            self._json(404, {"error": "未找到"})
+            self._json(404, {"error": "Not found."})
             return
         if file_path.is_dir():
             file_path = file_path / "index.html"
         if not file_path.is_file():
-            self._json(404, {"error": "未找到"})
+            self._json(404, {"error": "Not found."})
             return
         data = file_path.read_bytes()
         mime = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
@@ -1354,7 +1364,7 @@ class Handler(BaseHTTPRequestHandler):
             self._detections(parse_qs(parsed.query))
             return
         if path == "/api/detect/info":
-            self._json(200, {"model": model_label(), "weights": WEIGHTS.name, "conf": CONF,
+            self._json(200, {"model": display_model_label(), "conf": CONF,
                              "device": DEVICE, "ready": MODEL is not None, "error": MODEL_ERROR})
             return
         if path == "/api/detect/report":
@@ -1418,7 +1428,7 @@ class Handler(BaseHTTPRequestHandler):
             self._upload_finish(parse_qs(urlparse(self.path).query))
             return
         if path != "/api/detect/upload":
-            self._json(404, {"error": "未找到"})
+            self._json(404, {"error": "Not found."})
             return
         self._upload()
 
@@ -1426,11 +1436,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0") or "0")
             if length <= 0 or length > 80_000:
-                raise ValueError("问题为空，或内容过长")
+                raise ValueError("Please enter a question (it may be too long).")
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
             raw_messages = payload.get("messages") or []
             if not isinstance(raw_messages, list) or not raw_messages:
-                raise ValueError("没有收到问题")
+                raise ValueError("No question was received.")
             messages = []
             for item in raw_messages[-8:]:
                 role = item.get("role")
@@ -1439,7 +1449,7 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 messages.append({"role": role, "content": content[:2000]})
             if not messages or messages[-1]["role"] != "user":
-                raise ValueError("没有收到问题")
+                raise ValueError("No question was received.")
             page = str(payload.get("page") or "Portal").strip()[:180]
             context = str(payload.get("context") or "").strip()[:14000]
             prompt = CHAT_RULES + "\nCurrent page: " + page + "\n\nPortal context:\n" + context
@@ -1594,7 +1604,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0") or "0")
             if length <= 0 or length > 20_000_000:
-                raise ValueError("Photo is empty or larger than 20 MB")
+                raise ValueError("The picture is empty or larger than 20 MB.")
             form = cgi.FieldStorage(
                 fp=self.rfile,
                 headers=self.headers,
@@ -1606,14 +1616,14 @@ class Handler(BaseHTTPRequestHandler):
             )
             item = form["photo"] if "photo" in form else None
             if item is None or not getattr(item, "file", None):
-                raise ValueError("No photo was received")
+                raise ValueError("No picture was received. Please upload it again.")
             suffix = Path(item.filename or "photo.jpg").suffix.lower()
             if suffix not in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
-                raise ValueError("Upload a JPG, PNG, or WebP photo")
+                raise ValueError("Please upload a JPG, PNG, WebP or BMP picture.")
             raw = item.file.read()
             frame = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
             if frame is None:
-                raise ValueError("This image could not be opened")
+                raise ValueError("This picture could not be opened.")
             frame = fit_frame(frame)
             with LOCK:
                 result = MODEL.predict(source=frame, imgsz=640, conf=CONF, device=DEVICE, verbose=False)[0]
@@ -1623,7 +1633,7 @@ class Handler(BaseHTTPRequestHandler):
             draw_detections(labeled, detections, bold=True)
             ok_jpg, encoded = cv2.imencode(".jpg", labeled, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
             if not ok_jpg:
-                raise ValueError("Could not encode the labeled photo")
+                raise ValueError("The labeled picture could not be created. Please try again.")
             picture_id = uuid.uuid4().hex
             folder = PICTURES / picture_id
             folder.mkdir(parents=True, exist_ok=True)
@@ -1636,7 +1646,7 @@ class Handler(BaseHTTPRequestHandler):
                 "image": base64.b64encode(encoded.tobytes()).decode("ascii"),
                 "detections": detections,
                 "size": [int(width), int(height)],
-                "model": model_label(), "conf_threshold": CONF,
+                "model": display_model_label(), "conf_threshold": CONF,
             })
         except Exception as exc:
             self._json(400, {"error": str(exc)})
@@ -1648,17 +1658,17 @@ class Handler(BaseHTTPRequestHandler):
             size = int(payload.get("size") or 0)
             suffix = Path(original).suffix.lower() or ".mp4"
             if suffix not in VIDEO_SUFFIXES:
-                raise ValueError("请上传 mp4、mov、webm、avi、mkv 或 m4v")
+                raise ValueError("Please upload an MP4, MOV, WebM, AVI, MKV or M4V video.")
             if size <= 0:
-                raise ValueError("视频为空")
+                raise ValueError("The video is empty.")
             if size > MAX_VIDEO_BYTES:
-                raise ValueError(f"视频超过 {MAX_VIDEO_BYTES // 1024**3} GB 上限")
+                raise ValueError(f"Videos can be up to {MAX_VIDEO_BYTES // 1024**3} GB.")
             if self._remote() and size > PUBLIC_MAX_VIDEO_BYTES:
                 raise ValueError(f"Videos shared through this link can be up to {PUBLIC_MAX_VIDEO_BYTES / 1024**3:g} GB.")
             UPLOADS.mkdir(parents=True, exist_ok=True)
             free = shutil.disk_usage(UPLOADS).free
             if free < size + 1024**3:
-                raise ValueError(f"服务器磁盘空间不足（剩余 {free / 1024**3:.1f} GB）")
+                raise ValueError("There is not enough storage space for this upload right now.")
             upload_id = uuid.uuid4().hex
             dest = UPLOADS / f"{upload_id}{suffix}"
             dest.write_bytes(b"")
@@ -1675,17 +1685,17 @@ class Handler(BaseHTTPRequestHandler):
             offset = int(query.get("offset", ["-1"])[0])
             part = UPLOAD_PARTS.get(upload_id)
             if part is None:
-                raise ValueError("上传已失效，请重新上传")
+                raise ValueError("This upload has expired. Please upload the file again.")
             length = int(self.headers.get("Content-Length", "0") or "0")
             if length <= 0 or length > UPLOAD_CHUNK * 2:
-                raise ValueError("分块大小不正确")
+                raise ValueError("Upload failed. Please upload the file again.")
             with part["lock"]:
                 if offset != part["received"]:  # a resent or out-of-order piece: tell the page where to go on
                     self.rfile.read(length)
                     self._json(409, {"error": "offset", "received": part["received"]})
                     return
                 if offset + length > part["size"]:
-                    raise ValueError("分块超出文件大小")
+                    raise ValueError("Upload failed. Please upload the file again.")
                 remaining = length
                 with part["path"].open("ab") as handle:
                     while remaining > 0:
@@ -1697,7 +1707,7 @@ class Handler(BaseHTTPRequestHandler):
                 if remaining:
                     with part["path"].open("r+b") as handle:  # cut the incomplete piece back off
                         handle.truncate(part["received"])
-                    raise ValueError("分块上传中断")
+                    raise ValueError("The upload was interrupted. Please upload the file again.")
                 part["received"] += length
                 part["touched"] = time.time()
             self._json(200, {"received": part["received"]})
@@ -1711,9 +1721,9 @@ class Handler(BaseHTTPRequestHandler):
             part = UPLOAD_PARTS.pop(upload_id, None)
         try:
             if part is None:
-                raise ValueError("上传已失效，请重新上传")
+                raise ValueError("This upload has expired. Please upload the file again.")
             if part["received"] != part["size"]:
-                raise ValueError("上传不完整，请重新上传")
+                raise ValueError("The upload is incomplete. Please upload the file again.")
             self._json(200, open_uploaded_video(upload_id, part["path"], part["name"]))
         except Exception as exc:
             if part is not None:
@@ -1729,9 +1739,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0") or "0")
             if length <= 0:
-                raise ValueError("视频为空")
+                raise ValueError("The video is empty.")
             if length > MAX_VIDEO_BYTES:
-                raise ValueError(f"视频超过 {MAX_VIDEO_BYTES // 1024**3} GB 上限")
+                raise ValueError(f"Videos can be up to {MAX_VIDEO_BYTES // 1024**3} GB.")
             if self._remote() and length > PUBLIC_MAX_VIDEO_BYTES:
                 raise ValueError(f"Videos shared through this link can be up to {PUBLIC_MAX_VIDEO_BYTES / 1024**3:g} GB.")
             content_type = self.headers.get("Content-Type", "")
@@ -1743,13 +1753,13 @@ class Handler(BaseHTTPRequestHandler):
                 # stream the file bytes like a raw upload.
                 match = re.search(r'boundary="?([^";]+)"?', content_type)
                 if not match:
-                    raise ValueError("上传格式不正确")
+                    raise ValueError("Upload failed. Please upload the file again.")
                 closing = b"\r\n--" + match.group(1).encode("latin-1")
                 head = b""
                 while b"\r\n\r\n" not in head:
                     piece = self.rfile.read(min(4096, length - len(head)))
                     if not piece or len(head) > 64 * 1024:
-                        raise ValueError("上传格式不正确")
+                        raise ValueError("Upload failed. Please upload the file again.")
                     head += piece
                 part_head, first = head.split(b"\r\n\r\n", 1)
                 name = re.search(rb'filename="([^"]*)"', part_head)
@@ -1758,11 +1768,11 @@ class Handler(BaseHTTPRequestHandler):
             original = Path(original or "video.mp4").name
             suffix = Path(original).suffix.lower() or ".mp4"
             if suffix not in {".mp4", ".mov", ".webm", ".avi", ".mkv", ".m4v"}:
-                raise ValueError("请上传 mp4、mov、webm、avi、mkv 或 m4v")
+                raise ValueError("Please upload an MP4, MOV, WebM, AVI, MKV or M4V video.")
             UPLOADS.mkdir(parents=True, exist_ok=True)
             free = shutil.disk_usage(UPLOADS).free
             if free < length + 1024**3:
-                raise ValueError(f"服务器磁盘空间不足（剩余 {free / 1024**3:.1f} GB）")
+                raise ValueError("There is not enough storage space for this upload right now.")
             session_id = uuid.uuid4().hex
             dest = UPLOADS / f"{session_id}{suffix}"
             if not multipart:
@@ -1773,7 +1783,7 @@ class Handler(BaseHTTPRequestHandler):
                 while remaining > 0:
                     chunk = self.rfile.read(min(8 * 1024 * 1024, remaining))
                     if not chunk:
-                        raise ValueError("上传中断，请重新上传")
+                        raise ValueError("The upload was interrupted. Please upload the file again.")
                     remaining -= len(chunk)
                     pending += chunk
                     if len(pending) > keep:
@@ -1782,7 +1792,7 @@ class Handler(BaseHTTPRequestHandler):
                 if multipart:
                     end = pending.rfind(closing)
                     if end < 0:
-                        raise ValueError("上传不完整，请重新上传")
+                        raise ValueError("The upload is incomplete. Please upload the file again.")
                     pending = pending[:end]
                 handle.write(pending)
             self._json(200, open_uploaded_video(session_id, dest, original))
@@ -1804,10 +1814,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/train/start":
                 split = [float(x) for x in payload.get("split") or [70, 20, 10]]
                 if len(split) != 3 or min(split) < 0 or split[0] <= 0 or sum(split) <= 0:
-                    raise ValueError("训练集/验证集/测试集比例不正确")
+                    raise ValueError("Please check the train / validation / test split.")
                 conf = float(payload.get("conf", CONF))
                 if not 0.01 <= conf <= 0.95:
-                    raise ValueError("置信度需在 0.01–0.95 之间")
+                    raise ValueError("Label confidence must be between 0.01 and 0.95.")
                 name = str(payload.get("name") or "plant_images").strip()[:80] or "plant_images"
                 job_id = uuid.uuid4().hex
                 job = {"id": job_id, "name": name,
@@ -1815,7 +1825,7 @@ class Handler(BaseHTTPRequestHandler):
                        "state": "uploading", "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                        "uploaded": 0, "upload_bytes": 0, "skipped": 0, "conf": conf, "split": split,
                        "seed": int(payload.get("seed", 0)), "keep_empty": bool(payload.get("keep_empty", True)),
-                       "model": model_label()}
+                       "model": display_model_label()}
                 (job_dir(job_id) / "raw").mkdir(parents=True, exist_ok=True)
                 with JOBS_LOCK:
                     JOBS[job_id] = job
@@ -1825,9 +1835,9 @@ class Handler(BaseHTTPRequestHandler):
             job = get_job(str(payload.get("job") or ""))
             if path == "/api/train/run":
                 if job["state"] in {"labelling", "packing"}:
-                    raise ValueError("这个任务正在标注")
+                    raise ValueError("This dataset is already being labeled.")
                 if not job.get("uploaded"):
-                    raise ValueError("还没有上传图片")
+                    raise ValueError("No images have been uploaded yet.")
                 job["cancel"] = False
                 job["state"] = "labelling"
                 save_job(job)
@@ -1840,13 +1850,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/train/delete":
                 if job["state"] in {"labelling", "packing"}:
-                    raise ValueError("请先取消正在进行的标注")
+                    raise ValueError("Cancel the labeling in progress first.")
                 with JOBS_LOCK:
                     JOBS.pop(job["id"], None)
                 shutil.rmtree(job_dir(job["id"]), ignore_errors=True)
                 self._json(200, {"ok": True})
                 return
-            self._json(404, {"error": "未找到"})
+            self._json(404, {"error": "Not found."})
         except Exception as exc:
             self._json(400, {"error": str(exc)})
 
@@ -1856,7 +1866,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             job = get_job((query.get("job") or [""])[0])
             if job["state"] != "uploading":
-                raise ValueError("这个任务已经开始标注，不能再上传")
+                raise ValueError("Labeling has already started, so no more images can be added.")
             rel = safe_relative(unquote(self.headers.get("X-Filename", "") or ""))
             if rel.suffix.lower() not in IMAGE_SUFFIXES:
                 self.rfile.read(length)
@@ -1864,9 +1874,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"skipped": True})
                 return
             if length <= 0 or length > MAX_IMAGE_BYTES:
-                raise ValueError(f"{rel.name}: 图片为空或超过 100 MB")
+                raise ValueError(f"{rel.name}: the image is empty or larger than 100 MB.")
             if shutil.disk_usage(TRAINING).free < length + 1024**3:
-                raise ValueError("服务器磁盘空间不足")
+                raise ValueError("There is not enough storage space for this upload right now.")
             dest = job_dir(job["id"]) / "raw" / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             remaining = length
@@ -1874,7 +1884,7 @@ class Handler(BaseHTTPRequestHandler):
                 while remaining > 0:
                     chunk = self.rfile.read(min(4 * 1024 * 1024, remaining))
                     if not chunk:
-                        raise ValueError("上传中断")
+                        raise ValueError("The upload was interrupted.")
                     handle.write(chunk)
                     remaining -= len(chunk)
             with JOBS_LOCK:
@@ -1901,7 +1911,7 @@ class Handler(BaseHTTPRequestHandler):
                 jobs.sort(key=lambda j: j.get("created_at") or "", reverse=True)
                 for job in jobs:
                     job.pop("previews", None)
-                self._json(200, {"jobs": jobs, "model": model_label()})
+                self._json(200, {"jobs": jobs, "model": display_model_label()})
                 return
             job = get_job((query.get("job") or [""])[0])
             folder = job_dir(job["id"])
@@ -1911,7 +1921,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/train/preview":
                 name = (query.get("file") or [""])[0]
                 if not re.match(r"^\d{3}\.jpg$", name) or not (folder / "preview" / name).is_file():
-                    raise ValueError("找不到预览图")
+                    raise ValueError("Preview not found.")
                 data = (folder / "preview" / name).read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "image/jpeg")
@@ -1922,7 +1932,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/train/dataset.zip":
                 zip_path = folder / "dataset.zip"
                 if job.get("state") != "done" or not zip_path.is_file():
-                    raise ValueError("数据集还没有生成")
+                    raise ValueError("The dataset is not ready yet.")
                 size = zip_path.stat().st_size
                 self.send_response(200)
                 self.send_header("Content-Type", "application/zip")
@@ -1932,7 +1942,7 @@ class Handler(BaseHTTPRequestHandler):
                 with zip_path.open("rb") as handle:
                     shutil.copyfileobj(handle, self.wfile, 4 * 1024 * 1024)
                 return
-            self._json(404, {"error": "未找到"})
+            self._json(404, {"error": "Not found."})
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as exc:
@@ -1941,7 +1951,7 @@ class Handler(BaseHTTPRequestHandler):
     def _read_json(self) -> dict:
         length = int(self.headers.get("Content-Length", "0") or "0")
         if length <= 0 or length > 10_000:
-            raise ValueError("请求为空，或内容过长")
+            raise ValueError("The request is empty or too long.")
         return json.loads(self.rfile.read(length).decode("utf-8"))
 
     def _session(self, session_id: str) -> dict:
@@ -1957,7 +1967,7 @@ class Handler(BaseHTTPRequestHandler):
             session = self._session(str(payload.get("session", "")))
             index = int(payload.get("index", 0))
             if index < 0 or index >= session["frames"]:
-                raise ValueError("帧编号超出范围")
+                raise ValueError("This frame is outside the video.")
             result = capture_frame(session, index)
             if session.get("saved"):
                 snapshot_session(session)
@@ -2145,14 +2155,14 @@ class Handler(BaseHTTPRequestHandler):
                 cache.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
             self._json(200, result)
         except anthropic.AuthenticationError:
-            self._json(502, {"error": "The Claude API key was rejected."})
+            self._json(502, {"error": "AI analysis is not available right now."})
         except anthropic.RateLimitError:
-            self._json(429, {"error": "The Claude API is busy. Try again in a minute."})
+            self._json(429, {"error": "AI analysis is busy. Please try again in a minute."})
         except anthropic.APIStatusError as exc:
             print(f"Claude API error {exc.status_code}: {exc.message}", flush=True)
-            self._json(502, {"error": f"The Claude API returned an error ({exc.status_code})."})
+            self._json(502, {"error": f"AI analysis failed (error {exc.status_code}). Please try again."})
         except anthropic.APIConnectionError:
-            self._json(502, {"error": "Could not reach the Claude API."})
+            self._json(502, {"error": "AI analysis could not be reached. Please try again later."})
         except Exception as exc:
             self._json(400, {"error": str(exc)})
 
@@ -2170,7 +2180,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("This picture is no longer saved. Upload it again.")
             meta = json.loads((folder / "picture.json").read_text(encoding="utf-8"))
             if not meta["detections"]:
-                raise ValueError("The model found no invasive species in this picture, so there is nothing to analyse.")
+                raise ValueError("No invasive species were found in this picture, so there is nothing to analyze.")
             hit = {"name": "labeled.jpg", "detections": meta["detections"],
                    "context": "A single roadside picture uploaded to the portal (not a video frame)."}
             cache = folder / "analysis.json"
@@ -2189,14 +2199,14 @@ class Handler(BaseHTTPRequestHandler):
                 cache.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
             self._json(200, result)
         except anthropic.AuthenticationError:
-            self._json(502, {"error": "The Claude API key was rejected."})
+            self._json(502, {"error": "AI analysis is not available right now."})
         except anthropic.RateLimitError:
-            self._json(429, {"error": "The Claude API is busy. Try again in a minute."})
+            self._json(429, {"error": "AI analysis is busy. Please try again in a minute."})
         except anthropic.APIStatusError as exc:
             print(f"Claude API error {exc.status_code}: {exc.message}", flush=True)
-            self._json(502, {"error": f"The Claude API returned an error ({exc.status_code})."})
+            self._json(502, {"error": f"AI analysis failed (error {exc.status_code}). Please try again."})
         except anthropic.APIConnectionError:
-            self._json(502, {"error": "Could not reach the Claude API."})
+            self._json(502, {"error": "AI analysis could not be reached. Please try again later."})
         except Exception as exc:
             self._json(400, {"error": str(exc)})
 
@@ -2313,9 +2323,9 @@ class Handler(BaseHTTPRequestHandler):
             index = int(query.get("index", ["0"])[0])
             session = SESSIONS.get(session_id)
             if session is None:
-                raise ValueError("请先上传视频")
+                raise ValueError("Please upload a video first.")
             if index < 0 or index >= session["frames"]:
-                raise ValueError("帧编号超出范围")
+                raise ValueError("This frame is outside the video.")
             payload = label_frame(session, index)
             self._json(200, payload)
         except Exception as exc:

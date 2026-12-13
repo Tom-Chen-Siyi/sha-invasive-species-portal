@@ -21,7 +21,7 @@
   function renderStatus(d) {
     if (d.analyzing) {
       const share = d.total ? d.done / d.total : 0;
-      $("hitsStatus").innerHTML = `<div class="alert alert-info"><div>…</div><div style="flex:1"><strong>The model is still reading the video — ${pct(share)}</strong>New images appear here as invasive species are found.<div class="progress"><i style="width:${(share * 100).toFixed(1)}%"></i></div></div></div>`;
+      $("hitsStatus").innerHTML = `<div class="alert alert-info"><div>…</div><div style="flex:1"><strong>Still checking the video — ${pct(share)}</strong>New images appear here as invasive species are found.<div class="progress"><i style="width:${(share * 100).toFixed(1)}%"></i></div></div></div>`;
     } else if (d.error) {
       $("hitsStatus").innerHTML = `<div class="alert alert-danger"><div>!</div><div><strong>Analysis stopped</strong>${esc(d.error)}</div></div>`;
     } else {
@@ -44,7 +44,7 @@
     $("title").textContent = "Invasive species details";
     const species = [...new Set(d.hits.flatMap((h) => h.occurrences.map((o) => o.name)))];
     const occ = d.hits.reduce((n, h) => n + h.occurrences.length, 0);
-    $("subtitle").textContent = `${d.video} · ${occ} occurrence${occ === 1 ? "" : "s"} of invasive species${species.length ? " (" + species.join(", ") + ")" : ""}, one image each: its highest-confidence frame (from ${d.frames_with_hits ?? d.hits.length} frames with detections) · model ${d.model} · confidence ≥ ${d.conf_threshold}`;
+    $("subtitle").textContent = `${d.video} · ${occ} occurrence${occ === 1 ? "" : "s"} of invasive species${species.length ? " (" + species.join(", ") + ")" : ""}, one image each: its highest-confidence frame (from ${d.frames_with_hits ?? d.hits.length} frames with detections) · minimum confidence ${pct(d.conf_threshold)}`;
     renderStatus(d);
     $("zipBtn").hidden = d.hits.length === 0;
     $("toolbar").hidden = d.hits.length === 0;
@@ -54,8 +54,8 @@
     state.shown = hits;
     if (!d.hits.length) {
       $("grid").innerHTML = d.analyzing
-        ? `<p class="muted">No invasive species found yet. This page updates while the model reads the video.</p>`
-        : `<div class="alert alert-success"><div>✓</div><div><strong>No invasive species detected</strong>The model found none of the four priority species above ${d.conf_threshold} confidence in this video. That does not confirm they are absent.</div></div>`;
+        ? `<p class="muted">No invasive species found yet. This page updates as the video is checked.</p>`
+        : `<div class="alert alert-success"><div>✓</div><div><strong>No invasive species detected</strong>None of the four priority species were found in this video. This does not confirm they are absent.</div></div>`;
       return;
     }
     $("grid").innerHTML = hits.map((h, i) => `<article class="card hits-card">
@@ -81,7 +81,7 @@
     if (!$("viewer").open) $("viewer").showModal();
   }
 
-  // ---------- Claude analysis (collapsible, brief): rendered by assets/js/ai-analysis.js
+  // ---------- AI analysis (collapsible, brief): rendered by assets/js/ai-analysis.js
   const aiHtml = (h) => AIAnalysis.html(ai[h.name], h.detections, h.name);
 
   function paintAi(name) {

@@ -89,11 +89,11 @@
     } else if(job.state === 'packing'){
       setBar(1, 'Splitting and packaging…');
     } else if(job.state === 'done'){
-      setBar(1, `Finished ${job.finished_at || ''} · model ${job.model || ''} · confidence ${job.conf}`);
+      setBar(1, `Finished ${job.finished_at || ''} · label confidence ${job.conf}`);
     }
     const err = $('runError');
     err.hidden = !job.error && job.state !== 'interrupted';
-    err.textContent = job.error || (job.state === 'interrupted' ? 'The server restarted before this dataset was finished. Upload the folder again.' : '');
+    err.textContent = job.error || (job.state === 'interrupted' ? 'This dataset was interrupted before it finished. Please upload the folder again.' : '');
     if(job.state === 'done') renderResult(job); else $('result').hidden = true;
   }
 
@@ -121,12 +121,12 @@
     }).join('');
     $('splitTable').innerHTML = head + `<tbody>${rows}</tbody>`;
     const notes = [`Split ${job.split.map(v => Math.round(v)).join(' / ')} (train / validation / test), random seed ${job.seed}.`,
-      'The ZIP holds images/, labels/ (YOLO format), data.yaml and manifest.csv.'];
+      'The ZIP contains the images, their labels, a data.yaml settings file and a manifest.csv file list.'];
     if(job.failed_count) notes.push(`${job.failed_count} files could not be read and were left out.`);
     $('resultNote').textContent = notes.join(' ');
     const previews = job.previews || [];
     $('previews').innerHTML = previews.length ? previews.map(p => `<figure><img loading="lazy" src="/api/train/preview?job=${job.id}&file=${p.file}" alt=""><figcaption title="${esc(p.src)}">${esc(p.dets.map(d => `${d.name} ${d.conf.toFixed(2)}`).join(', '))}</figcaption></figure>`).join('')
-      : '<p class="muted">The model found no invasive species in these images.</p>';
+      : '<p class="muted">No invasive species were found in these images.</p>';
   }
 
   function poll(){
@@ -193,7 +193,7 @@
   async function loadJobs(){
     try{
       const data = await api('/api/train/jobs');
-      $('modelPill').textContent = `Model: ${data.model}`;
+      $('modelPill').textContent = data.model;
       const rows = data.jobs.map(j => {
         const st = j.stats || {};
         const n = s => st[s]?.images ?? '—';

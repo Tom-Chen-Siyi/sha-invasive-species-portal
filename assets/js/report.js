@@ -22,13 +22,13 @@
     const rate = r.analysis_fps ? `${r.analysis_fps} frames per second of video (every ${r.step}${r.step === 2 ? "nd" : r.step === 3 ? "rd" : "th"} frame)` : "every frame";
     if (r.completing) {
       const share = total ? done / total : 0;
-      return `<div class="alert alert-info no-print"><div>…</div><div style="flex:1"><strong>The model is reading the video — ${done} / ${total} sampled frames (${pct(share)})</strong>It reads ${rate}. The report updates until the whole video is covered.<div class="progress"><i style="width:${(share * 100).toFixed(1)}%"></i></div></div></div>`;
+      return `<div class="alert alert-info no-print"><div>…</div><div style="flex:1"><strong>Checking the video — ${done} / ${total} sampled frames (${pct(share)})</strong>Checking ${rate}. The report updates until the whole video is covered.<div class="progress"><i style="width:${(share * 100).toFixed(1)}%"></i></div></div></div>`;
     }
     if (r.complete_error) return `<div class="alert alert-danger"><div>!</div><div><strong>Labeling stopped</strong>${esc(r.complete_error)}</div></div>`;
     if (done < total) {
       return `<div class="alert alert-warning"><div>!</div><div style="flex:1"><strong>This report covers ${done} of ${total} sampled frames (${pct(done / total)})</strong>Label the rest to make the report cover the whole video.<p style="margin-top:10px" class="no-print"><button class="btn btn-primary" id="completeBtn" type="button">Label the remaining ${total - done} frames</button></p></div></div>`;
     }
-    return `<div class="alert alert-success"><div>✓</div><div><strong>Complete: the whole video is covered</strong>The model read ${rate}: ${total} frames of ${r.frames}. Every detection it made is included below.</div></div>`;
+    return `<div class="alert alert-success"><div>✓</div><div><strong>Complete: the whole video is covered</strong>Checked ${rate}: ${total} frames of ${r.frames}. Every detection is included below.</div></div>`;
   }
 
   function timeline(r) {
@@ -72,7 +72,7 @@
       ${row("Video", `${fmtDuration(r.duration)} · ${r.fps} fps · ${r.frames.toLocaleString()} frames · ${vs}`)}
       ${row("Uploaded", esc(r.uploaded_at || "—"))}
       ${row("Report generated", esc(r.generated_at))}
-      ${row("Model", esc(r.model))}
+      ${row("Detector version", esc(r.model))}
       ${row("Confidence threshold", `${Math.round(r.conf_threshold * 100)}%`)}
       ${row("Analysis rate", r.analysis_fps ? `${r.analysis_fps} frames per second of video (every ${r.step}th frame)` : "Every frame")}
       ${row("Coverage", `${done.toLocaleString()} of ${total.toLocaleString()} sampled frames (${pct(total ? done / total : 0)})${done < total ? " — incomplete" : ""}`)}
@@ -111,7 +111,7 @@
       <div class="fd-title">
         <div class="fd-brand">MDOT SHA</div>
         <p>Invasive Species Knowledge &amp; Decision Support Portal</p>
-        <p>Roadside Video Survey · Automated YOLO Detection</p>
+        <p>Roadside Video Survey · Automated Detection</p>
         <h1>Invasive Species Detection Report</h1>
       </div>
       <h2>1. Session Information</h2>${info}
@@ -123,13 +123,13 @@
       <h2>6. Capture Overview</h2>${captureOverview}
       <h2>7. Detection Records</h2>${records}
       <h2>8. Notes and Limitations</h2>
-      <p class="fd-disclaimer">Detection results are model predictions, not verified field records. Counts are predictions across sampled video frames, not unique plants or stands; the same plant usually appears in several consecutive frames. No detections does not confirm that invasive species are absent. Confirm every species in the field before recording or treating it, and follow approved labels, permits and SHA procedures. Box coordinates are pixels in the ${r.analysis_size ? r.analysis_size.join(" × ") : "—"} analysis frame.</p>
+      <p class="fd-disclaimer">Detection results are automated suggestions, not verified field records. Counts are predictions across sampled video frames, not unique plants or stands; the same plant usually appears in several consecutive frames. No detections does not confirm that invasive species are absent. Confirm every species in the field before recording or treating it, and follow approved labels, permits and SHA procedures. Box coordinates are pixels in the ${r.analysis_size ? r.analysis_size.join(" × ") : "—"} video frame used for detection.</p>
       <table class="fd-sign"><tr><th>Field verification by</th><td></td><th>Date</th><td></td></tr><tr><th>Reviewed by</th><td></td><th>Date</th><td></td></tr></table>`;
   }
 
   function render(r) {
     $("title").textContent = r.video;
-    $("subtitle").textContent = `Generated ${r.generated_at} · model ${r.model} · confidence ≥ ${r.conf_threshold}`;
+    $("subtitle").textContent = `Generated ${r.generated_at} · minimum confidence ${pct(r.conf_threshold)}`;
     document.title = r.video + " · Detection report";
     if (jsonUrl) URL.revokeObjectURL(jsonUrl);
     $("jsonBtn").href = jsonUrl = URL.createObjectURL(new Blob([JSON.stringify(r, null, 1)], { type: "application/json" }));
@@ -142,7 +142,7 @@
     const found = r.species.filter((s) => s.frames > 0);
     const size = r.analysis_size ? `${r.analysis_size[0]}×${r.analysis_size[1]} px` : "—";
     const metrics = `<div class="report-metrics" style="margin-top:18px">
-      <div class="report-metric"><span>Frames read by the model</span><strong>${r.samples_done ?? r.labeled_frames} / ${r.samples_total || r.frames}</strong><em>${r.analysis_fps || r.fps} per second · ${clock(r.duration)} at ${r.fps} fps</em></div>
+      <div class="report-metric"><span>Frames checked</span><strong>${r.samples_done ?? r.labeled_frames} / ${r.samples_total || r.frames}</strong><em>${r.analysis_fps || r.fps} per second · ${clock(r.duration)} at ${r.fps} fps</em></div>
       <div class="report-metric"><span>Frames with detections</span><strong>${r.frames_with_detections}</strong><em>${r.labeled_frames ? pct(r.frames_with_detections / r.labeled_frames) : "—"} of labeled frames</em></div>
       <div class="report-metric"><span>Detection boxes</span><strong>${r.total_boxes}</strong><em>${r.segments.length} occurrence${r.segments.length === 1 ? "" : "s"}</em></div>
       <div class="report-metric"><span>Species detected</span><strong>${found.length} of ${r.species.length}</strong><em>${found.map((s) => esc(s.name)).join(", ") || "none"}</em></div></div>`;
@@ -165,12 +165,12 @@
       : `<p class="muted">No detection boxes.</p>`;
 
     $("report").innerHTML = `${metrics}
-      <section class="section"><div class="section-head"><div><span class="eyebrow">By species</span><h2>Species summary</h2></div><p>Counts over the labeled frames. Confidence is the model score for each box, not a field confirmation.</p></div><div class="card">${speciesTable}</div></section>
+      <section class="section"><div class="section-head"><div><span class="eyebrow">By species</span><h2>Species summary</h2></div><p>Counts over the labeled frames. Confidence shows how sure the detection is for each box; it is not a field confirmation.</p></div><div class="card">${speciesTable}</div></section>
       <section class="section"><div class="section-head"><div><span class="eyebrow">Timeline</span><h2>When each species appears</h2></div><p>Bars mark occurrences: runs of frames with the species, where gaps up to ${r.segment_gap_s} s are joined.</p></div><div class="card card-body">${timeline(r)}</div></section>
       <section class="section"><div class="section-head"><div><span class="eyebrow">Occurrences</span><h2>Each occurrence in the video</h2></div></div><div class="card">${segTable}</div></section>
       <section class="section"><div class="section-head"><div><span class="eyebrow">Captured images</span><h2>Frames captured during playback</h2></div><p>${r.captures.length} capture${r.captures.length === 1 ? "" : "s"}.</p></div>${caps}</section>
-      <section class="section"><div class="section-head"><div><span class="eyebrow">All detections</span><h2>Every detection box</h2></div><p>Box coordinates are pixels in the ${size} analysis frame.</p></div>${allTable}</section>
-      <section class="section"><div class="alert alert-warning"><div>!</div><div><strong>Model suggestions, not confirmed records</strong>Detections come from the YOLO model (${esc(r.model)}) at confidence ≥ ${r.conf_threshold}. Confirm each species in the field before recording or treating it.</div></div></section>`;
+      <section class="section"><div class="section-head"><div><span class="eyebrow">All detections</span><h2>Every detection box</h2></div><p>Box coordinates are pixels in the ${size} video frame used for detection.</p></div>${allTable}</section>
+      <section class="section"><div class="alert alert-warning"><div>!</div><div><strong>Automated suggestions, not confirmed records</strong>Confirm each species in the field before recording or treating it.</div></div></section>`;
   }
 
   async function load() {

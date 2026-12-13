@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Picture Detection · Invasive Species Portal</title><link rel="stylesheet" href="assets/css/styles.css?v=37"></head><body><header data-site-header></header><main class="page"><div class="page-header"><div><span class="eyebrow">AI detection</span><h1>AI Picture Detection</h1><p class="lead detect-lead">Upload a roadside picture. The YOLO model draws species boxes and Claude analyses each species it finds.</p></div></div>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Decision · Invasive Species Portal</title><link rel="stylesheet" href="assets/css/styles.css?v=37"></head><body><header data-site-header></header><main class="page"><div class="page-header"><div><span class="eyebrow">Field decision support</span><h1>AI Decision</h1><p class="lead detect-lead">Upload a roadside photo to see which priority invasive plants it shows and what to do about each one.</p></div></div>
 <section class="detect-layout picture-layout">
   <aside class="card detect-side">
     <div><span class="eyebrow">Source</span><h3>Upload picture</h3></div>
@@ -8,8 +8,8 @@
       <strong>Choose a picture</strong>
       <span class="muted small" id="photoName">JPG, PNG, WebP, or BMP</span>
     </label>
-    <div class="meta-pills"><span id="modelPill">Loading model…</span><span id="confPill">Confidence —</span></div>
-    <p class="muted small">The picture is sent to the server once, the YOLO model reads it, and its boxes are drawn on top. A label is a suggestion: confirm the plant in the field.</p>
+    <div class="meta-pills"><span id="modelPill">Loading…</span><span id="confPill">Confidence —</span></div>
+    <p class="muted small">Each invasive plant found in your photo is outlined and named. Results are suggestions: confirm the plant in the field before acting.</p>
   </aside>
   <section class="card detect-stage">
     <div class="detect-screen" id="screen">
@@ -34,8 +34,8 @@
     </div>
   </section>
   <aside class="card detect-side picture-ai">
-    <div><span class="eyebrow">This picture</span><h3>AI analysis</h3></div>
-    <div id="aiBox"><p class="muted small">Upload a picture. Claude reviews each invasive species the model finds: growth cycle, growth stage, whether it is off the main road, and how to handle it.</p></div>
+    <div><span class="eyebrow">This picture</span><h3>Recommendations</h3></div>
+    <div id="aiBox"><p class="muted small">Upload a photo. For each invasive plant found you will see its growth cycle, growth stage, whether it is off the main road, and how to handle it.</p></div>
   </aside>
 </section>
-</main><footer data-site-footer></footer><script src="assets/js/data.js"></script><script src="assets/js/site.js?v=7"></script><script src="assets/js/ai-analysis.js?v=1"></script><script src="assets/js/picture.js?v=4"></script></body></html>
+</main><footer data-site-footer></footer><script src="assets/js/data.js"></script><script src="assets/js/site.js?v=8"></script><script src="assets/js/ai-analysis.js?v=2"></script><script src="assets/js/picture.js?v=5"></script></body></html>

@@ -1,5 +1,5 @@
 (function () {
-  // AI Picture Detection: one roadside picture through the YOLO model. Laid out like the
+  // AI Decision: one roadside picture through the detection model. Laid out like the
   // video page: a dark stage with the boxes drawn on a canvas, statistics on the right,
   // candidate species and field checks below.
   const CLASSES = [
@@ -90,8 +90,8 @@
   function paintAi() {
     if (!ai.picture) {
       $("aiBox").innerHTML = state.size && !state.detections.length
-        ? `<div class="alert alert-success"><div>✓</div><div><strong>No invasive species detected</strong>The model found none of the four priority species above ${state.conf} confidence, so there is nothing for Claude to analyse.</div></div>`
-        : `<p class="muted small">${state.size === null && $("media").hidden === false ? "Waiting for the model…" : "Upload a picture. Claude reviews each invasive species the model finds: growth cycle, growth stage, whether it is off the main road, and how to handle it."}</p>`;
+        ? `<div class="alert alert-success"><div>✓</div><div><strong>No invasive species detected</strong>None of the four priority species were found in this photo.</div></div>`
+        : `<p class="muted small">${state.size === null && $("media").hidden === false ? "Checking the photo…" : "Upload a photo. For each invasive plant found you will see its growth cycle, growth stage, whether it is off the main road, and how to handle it."}</p>`;
       return;
     }
     const open = $("aiBox").querySelector("details") ? $("aiBox").querySelector("details").open : true;
@@ -138,7 +138,7 @@
     image.src = previewUrl;
     paintAi();
     setInfo(file);
-    $("photoStatus").textContent = "Labeling " + file.name + "…";
+    $("photoStatus").textContent = "Checking " + file.name + "…";
     const ext = (file.name.split(".").pop() || "").toLowerCase();
     if (ext === "heic" || ext === "heif") {
       $("photoStatus").textContent = "HEIC is not supported yet. Convert the picture to JPG or PNG and upload again.";
@@ -154,7 +154,7 @@
     try {
       const response = await fetch("/api/detect/photo", { method: "POST", body });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Picture labeling failed");
+      if (!response.ok) throw new Error(data.error || "This photo could not be checked. Please try again.");
       state.detections = data.detections || [];
       state.size = data.size;
       state.ranked = candidatesFrom(state.detections);
@@ -168,7 +168,7 @@
       $("askPhoto").hidden = !state.ranked.length;
       $("photoStatus").textContent = state.ranked.length
         ? ""
-        : `No priority species above ${state.conf} confidence.`;
+        : "No priority invasive plants were found in this photo.";
     } catch (error) {
       $("photoStatus").textContent = error.message;
     }
@@ -229,9 +229,8 @@
   fetch("/api/detect/info").then((r) => r.json()).then((info) => {
     state.conf = info.conf;
     $("modelPill").textContent = info.model;
-    $("modelPill").title = info.weights;
     $("confPill").textContent = "Confidence " + info.conf;
-  }).catch(() => { $("modelPill").textContent = "Model info unavailable"; });
+  }).catch(() => { $("modelPill").textContent = "Detection unavailable"; });
 
   paintAi();
 })();

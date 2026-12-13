@@ -61,7 +61,7 @@
     state.captures += 1;
     const rows = data.detections.length
       ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>#</th><th>Species</th><th>Confidence</th><th>Box (x1, y1, x2, y2)</th></tr></thead><tbody>${data.detections.map((box) => `<tr><td>${box.n}</td><td><span class="dot" style="background:${colorOf(box.class_id)}"></span>${esc(box.name)}</td><td><strong>${(box.conf * 100).toFixed(1)}%</strong> <span class="muted">(${box.conf.toFixed(3)})</span></td><td>${box.box.join(", ")}</td></tr>`).join("")}</tbody></table></div>`
-      : `<div class="alert alert-info"><div>i</div><div><strong>No detections</strong>No priority species above ${data.conf_threshold} confidence in this frame.</div></div>`;
+      : `<div class="alert alert-info"><div>i</div><div><strong>No detections</strong>No priority invasive plants were found in this frame.</div></div>`;
     const card = document.createElement("article");
     card.className = "card capture-card";
     card.innerHTML = `<a class="capture-image" href="${esc(data.labeled_url)}" target="_blank" rel="noopener"><img src="data:image/jpeg;base64,${data.image}" alt="Captured frame ${data.frame} with ${data.detections.length} detection boxes"></a>
@@ -69,7 +69,7 @@
         <div><span class="eyebrow">Capture ${state.captures}</span><h3 class="capture-name">${esc(data.name)}</h3></div>
         <div class="meta-pills"><span>Video: ${esc(data.video)}</span><span>Frame ${data.frame}</span><span>Time ${esc(data.time_label)}</span><span>${data.width}×${data.height} px</span><span>${data.detections.length} box${data.detections.length === 1 ? "" : "es"}</span></div>
         ${rows}
-        <p class="muted small">Model ${esc(data.model)} · confidence ≥ ${data.conf_threshold} · captured ${esc(data.captured_at)}. Labels are model suggestions, not confirmed records.</p>
+        <p class="muted small">Captured ${esc(data.captured_at)}. Results are suggestions, not confirmed records.</p>
         <div class="card-actions"><a class="btn btn-soft" href="${esc(data.raw_url)}" download>Download image</a><a class="btn btn-soft" href="${esc(data.labeled_url)}" download>Download labeled image</a></div>
       </div>`;
     $("captureList").prepend(card);
@@ -334,7 +334,7 @@
         state.waiting = true;
         pollDetections();
       }
-      if (state.playing) setBadge("Waiting for the model…");
+      if (state.playing) setBadge("Checking the video…");
     } else {
       if (state.waiting && state.playing && (analysedUpTo(sample, RESUME_S) || !state.analysis?.analyzing)) {
         state.waiting = false;
@@ -381,7 +381,7 @@
   async function fetchFrame(index) {
     const response = await fetch(`/api/detect/frame?session=${encodeURIComponent(state.session)}&index=${index}`);
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Labeling failed");
+    if (!response.ok) throw new Error(data.error || "Detection failed. Please try again.");
     return data;
   }
 
@@ -545,7 +545,7 @@
     $("placeholder").hidden = state.videoMode;
     $("media").hidden = !state.videoMode;
     $("frame").hidden = true;
-    $("modeNote").textContent = state.videoMode ? "" : "This browser cannot play this video's format, so the server sends labeled frames instead (less smooth).";
+    $("modeNote").textContent = state.videoMode ? "" : "Your browser can't play this video format, so it is shown frame by frame (playback may be less smooth).";
   }
 
   // The server has the video (uploaded, or a saved one reopened): get the player ready at `at`.
@@ -595,7 +595,7 @@
       showMode();
       if (!state.videoMode) {
         $("placeholderTitle").textContent = "Uploading…";
-        $("placeholderText").textContent = "This browser cannot play this format, so labeled frames will come from the server.";
+        $("placeholderText").textContent = "Your browser can't play this video format, so it will be shown frame by frame.";
       }
       const data = await uploading;
       sessionReady(data, 0);
@@ -760,7 +760,7 @@
     const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (!data.error && [404, 405, 501].includes(response.status)) throw new Error("Uploads need the portal server (python server.py); this site has no server.");
+      if (!data.error && [404, 405, 501].includes(response.status)) throw new Error("Uploading is not available on this version of the site.");
       throw new Error(data.error || `Upload failed (HTTP ${response.status})`);
     }
     return data;
@@ -777,7 +777,7 @@
         try { data = JSON.parse(xhr.responseText); } catch (_) { /* keep empty */ }
         resolve({ status: xhr.status, data });
       };
-      xhr.onerror = () => reject(new Error("connection lost"));
+      xhr.onerror = () => reject(new Error("Connection lost."));
       xhr.send(blob);
     });
   }
@@ -964,9 +964,8 @@
   fetch("/api/detect/info").then((r) => r.json()).then((info) => {
     state.conf = info.conf;
     $("modelPill").textContent = info.model;
-    $("modelPill").title = info.weights;
     $("confPill").textContent = "Confidence " + info.conf;
-  }).catch(() => { $("modelPill").textContent = "Model info unavailable"; });
+  }).catch(() => { $("modelPill").textContent = "Detection unavailable"; });
 
   renderCounts();
 })();
