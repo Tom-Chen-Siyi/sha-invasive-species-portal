@@ -546,6 +546,7 @@
     $("media").hidden = !state.videoMode;
     $("frame").hidden = true;
     $("modeNote").textContent = state.videoMode ? "" : "Your browser can't play this video format, so it is shown frame by frame (playback may be less smooth).";
+    $("modeNote").hidden = state.videoMode;
   }
 
   // The server has the video (uploaded, or a saved one reopened): get the player ready at `at`.
@@ -963,9 +964,7 @@
 
   fetch("/api/detect/info").then((r) => r.json()).then((info) => {
     state.conf = info.conf;
-    $("modelPill").textContent = info.model;
-    $("confPill").textContent = "Confidence " + info.conf;
-  }).catch(() => { $("modelPill").textContent = "Detection unavailable"; });
+  }).catch(() => {});
 
   renderCounts();
 })();

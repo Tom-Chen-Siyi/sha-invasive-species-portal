@@ -228,9 +228,7 @@
 
   fetch("/api/detect/info").then((r) => r.json()).then((info) => {
     state.conf = info.conf;
-    $("modelPill").textContent = info.model;
-    $("confPill").textContent = "Confidence " + info.conf;
-  }).catch(() => { $("modelPill").textContent = "Detection unavailable"; });
+  }).catch(() => {});
 
   paintAi();
 })();

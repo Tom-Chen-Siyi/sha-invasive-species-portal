@@ -193,7 +193,6 @@
   async function loadJobs(){
     try{
       const data = await api('/api/train/jobs');
-      $('modelPill').textContent = data.model;
       const rows = data.jobs.map(j => {
         const st = j.stats || {};
         const n = s => st[s]?.images ?? '—';
